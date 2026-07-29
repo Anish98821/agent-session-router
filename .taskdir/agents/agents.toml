@@ -1,0 +1,4 @@
+[[agent]]
+id = "claude-code"
+name = "Claude Code"
+provider = "anthropic"

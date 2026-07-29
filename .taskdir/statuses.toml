@@ -1,0 +1,14 @@
+[[status]]
+id = "pending"
+label = "pending"
+color = "neutral"
+
+[[status]]
+id = "in_progress"
+label = "in progress"
+color = "sky"
+
+[[status]]
+id = "done"
+label = "done"
+color = "emerald"

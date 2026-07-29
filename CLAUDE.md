@@ -1,0 +1,567 @@
+# agent-session-router
+
+## What this is
+
+An agent-agnostic webhook router: external systems (CI, monitoring, chat
+platforms, arbitrary webhooks) POST an event to a specific running AI coding
+CLI session, and the router delivers it in-band. Optionally, the session's
+reply is POSTed back to a `callback_url`.
+
+The core (session registry, REST API, webhook ingestion) never knows
+anything about a specific agent CLI — it only calls the `SessionAdapter`
+interface (`src/adapters/SessionAdapter.ts`). Adapters are agent-specific
+plugins.
+
+- **Claude Code adapter**: fully working (v1), built on [Claude Code
+  Channels](https://code.claude.com/docs/en/channels).
+- **Codex CLI adapter**: stub only, returns `501`. Planned approach: bridge
+  to `codex app-server`'s `turn/steer` / `thread/inject_items` (see
+  `raysonmeng/agent-bridge` for prior art).
+
+See `README.md` for the API surface and manual smoke-test steps.
+
+## How the Claude adapter actually works (non-obvious parts)
+
+MCP servers are spawned *by* Claude Code, not by an external process, so the
+router can't attach a "channel" to a session directly. Per session:
+
+1. Router spawns the `claude` CLI itself via **`node-pty`** (a real
+   pseudo-terminal — not `child_process.spawn`), pointed at a generated
+   per-session `.mcp.json`.
+2. That config registers `src/adapters/claude/channelServer.ts` as an MCP
+   server. Claude Code spawns *that* script itself over stdio.
+3. `channelServer.ts` runs a small local HTTP listener (port allocated per
+   session) — this is what the router actually talks to: `POST /inject`
+   pushes an event in, and the channel's `reply` MCP tool POSTs replies back
+   to the router's internal route.
+
+This means there are **two independent lines of communication** into a
+session: the pty/terminal stream (raw keystrokes/output, human-facing) and
+the MCP channel/HTTP stream (structured events, machine-facing). They don't
+interfere with each other — this is by design and is what makes the "keep
+the channel alive alongside a terminal view" product direction (below)
+already architecturally sound.
+
+### Why `node-pty`, not `child_process.spawn`
+
+Claude Code's Channels feature requires a genuine interactive TTY —
+confirmed by reverse-engineering the CLI binary (`isNonInteractiveSession`
+gate tied to `runOnboarding`). A plain piped child process gets treated as
+`--print`-style non-interactive and errors out. `processManager.ts` spawns
+via `pty.spawn(...)` for this reason.
+
+### Auto-accepted interactive dialogs
+
+Two prompts only appear in a real interactive TTY on first run per session:
+workspace trust, and the one-time "loading development channels" warning.
+`processManager.ts` watches the pty output for their text and auto-sends
+`\r`, since this router runs on behalf of a single trusted local user, not a
+shared terminal.
+
+**Both of these broke once, in ways that only showed up for *some* workDirs** —
+symptom in both cases was the channel health check timing out. If a session
+fails only in certain folders, suspect these two first:
+
+1. **Bare module specifiers in the generated `.mcp.json`.** Claude Code spawns
+   the MCP server with cwd set to the *session's workDir*, not the router's,
+   so `node --import tsx/esm ...` resolved `tsx` against the user's folder and
+   only worked when that folder was this repo. `mcpConfig.ts` now resolves the
+   tsx loader to an absolute file URL via
+   `createRequire(import.meta.url).resolve(...)`. Every path written into the
+   config must be absolute — `test/unit/claudeSpawnConfig.test.ts` asserts it.
+2. **Reworded trust prompt.** Claude Code changed "Do you trust the files in
+   this folder" to "Quick safety check: Is this a project you created or one
+   you trust?", so auto-accept stopped firing and any session in a
+   not-yet-trusted folder hung until timeout. `AUTO_DIALOGS` entries now carry
+   *several* markers (heading + selectable option text + the old wording) and
+   fire if any matches, with the real captured TUI text pinned in tests.
+
+**Gotcha**: Claude Code's TUI renders inter-word gaps using `ESC[nC`
+(cursor-forward) rather than literal space characters, so naive
+`buffer.includes(...)` matching fails against raw pty output. `processManager.ts`
+has a `toPlainText()` normalizer that converts cursor-forward sequences back
+to spaces and strips other CSI/OSC sequences before matching. This is a
+known fragility point — see "Deferred / open threads" below re: replacing it
+with `@xterm/headless`.
+
+### Channel health check, and why failures used to compound
+
+`ClaudeAdapter.create()` spawns the pty, then polls
+`http://127.0.0.1:<port>/health` until the channel subprocess binds. The full
+critical path is: `claude` cold start → it reads the generated `.mcp.json` →
+it spawns `node`(+`tsx`) for `channelServer.ts` → MCP stdio handshake →
+*only then* does `httpServer.listen()` run (`channelServer.ts` connects MCP
+before binding). Measured ~2.6s on an unloaded machine.
+
+**Fixed bug worth not reintroducing**: the pty is only recorded in `states`
+*after* the health poll succeeds, so when the poll threw, the process was
+neither killed nor reachable by `destroy()` (`if (!state) return`). Every
+timeout orphaned a live `claude` process holding the workDir and its port —
+and since orphans compete for CPU, each one made the next spawn slower, so
+timeouts were self-reinforcing ("I keep getting this"). `create()` now kills
+the child in a `catch` around `waitForHealth`. If you refactor that function,
+keep the kill.
+
+The poll also aborts early if the pty exits (no point burning the full
+timeout on a dead process) and puts the last ~1.2KB of CLI output into the
+error message, since a bare "did not become healthy" says nothing about
+whether Claude was stuck on a dialog, missing from PATH, or crashed. Timeout
+is `ROUTER_CHANNEL_HEALTH_TIMEOUT_MS` (default 45s, was a hardcoded 10s).
+
+### Permission scoping for the `reply` tool
+
+Session spawn args include `--allowedTools mcp__router-channel__reply` —
+this pre-approves *only* the channel's own reply tool (so routed webhook
+events don't deadlock on an interactive "Do you want to proceed?" prompt).
+Everything else (Bash, Edit, other MCP tools) still goes through normal
+Claude Code permission prompts. Deliberately not using
+`--dangerously-skip-permissions`, since webhook content is externally
+triggered/untrusted input.
+
+## Security — read before touching auth, `workDir` or `callback_url`
+
+The threat model is not abstract. `POST /sessions` spawns an agent with Bash
+and Edit at a caller-chosen directory, and `WS /sessions/:id/terminal` is an
+interactive shell into it. A mistake here is remote code execution, not a data
+leak. There are three layers, each written not to depend on the one outside it:
+Cloudflare Access at the edge (operator's job, not code), the shared token
+below, then input hardening.
+
+### Auth has TWO call sites and they must not drift
+
+`ROUTER_AUTH_TOKEN` / `--auth-token`. One operator, one secret — deliberately
+not user management. Presented as `Authorization: Bearer` (curl, CI) or the
+`asr_auth` cookie (browser).
+
+**The WebSocket upgrade bypasses Express middleware entirely.**
+`attachTerminalSocket` binds the raw `http.Server` `'upgrade'` event, so
+`app.use(authGate.middleware)` in `buildServer()` does *not* cover it. There is
+a second, explicit `authGate.allows(request)` check inside the upgrade handler
+in `routes/terminal.ts`, before `wss.handleUpgrade`. Auth added only as
+`app.use()` would secure every REST route and leave the *remote shell* open
+while making the app look secured. Both call sites share one `isAuthenticated`
+in `lib/auth.ts` — keep it that way.
+
+Consequences worth not undoing:
+- `attachTerminalSocket`'s `authGate` parameter is **required, not optional**.
+  An optional parameter that silently defaults to "open" is exactly the mistake
+  it exists to prevent.
+- `rejectUpgrade` carries a status→reason map. It used to hardcode
+  `404 ? 'Not Found' : 'Not Implemented'`, which would label a 401 "Not
+  Implemented".
+- The cookie is what makes the terminal work at all: **the browser WebSocket
+  API cannot set headers**, so a bearer-only scheme would leave the terminal
+  unable to authenticate.
+- No token + a non-loopback `ROUTER_HOST` is **fatal** (`index.ts` exits 1), not
+  a warning. Unauthenticated loopback stays allowed so local workflows are
+  unchanged.
+- `test/unit/auth.test.ts` asserts an unauthenticated upgrade is refused. That
+  test was verified to *fail* when the check is removed — if you touch it,
+  re-verify that, or it is worthless.
+
+### `/internal` uses a different credential, on purpose
+
+`channelServer.ts` POSTs replies to `/internal/adapters/claude/:id/reply`. That
+subprocess is spawned **by Claude Code**, not by us, and can only be configured
+through env in its generated `.mcp.json` — so it cannot hold the operator
+token. Gating `/internal` on the operator token would 401 every reply, and the
+failure surfaces only inside the agent's own tool result, i.e. silently.
+
+So `ClaudeAdapter.create` mints a per-session `channelToken`, threads it through
+`mcpConfig.ts` as `ROUTER_CHANNEL_TOKEN`, and `verifyChannelToken` checks it.
+Session-scoped, so one channel cannot reply as another, and it holds even when
+`callbackBaseUrl` is public. The token is kept in adapter state and deliberately
+**not** on `ClaudeAdapterInfo`, which is serialised into `GET /sessions`.
+
+### `workDir` allowlist lives in the core, not in `preflight`
+
+`ROUTER_ALLOWED_ROOTS` / `--allowed-roots`, defaulting to the user's home.
+Enforced in `SessionRegistry.create` immediately *before* `adapter.preflight`.
+
+Not in `preflight` itself, despite that being the obvious hook: `preflight` is
+adapter-owned, so a policy there is reimplemented by every future adapter and
+one that forgets is **insecure by omission** — a silent failure mode. The core
+owns the policy; `preflight` stays for agent-specific checks.
+
+Two ways to get the check wrong, both pinned by tests:
+1. **`fs.realpath`, not `path.resolve`** — a symlink inside an allowed root
+   pointing outside would otherwise pass while looking compliant.
+2. **Segment comparison via `path.relative`, not string prefixes** —
+   `/home/anish-evil` must not pass a `/home/anish` root.
+
+`GET /fs/browse` shares the same policy (`lib/workspaceRoots.ts`): a picker
+offering folders the API then refuses is incoherent, and the enumeration is
+itself a leak. Its `roots` is now the configured allowlist rather than every
+drive letter, and `parent` is null at the top of the *allowlist* rather than the
+filesystem root — otherwise the UI offers an "up" that always 403s.
+
+### `callback_url` SSRF (`lib/safeFetch.ts`)
+
+https to a public address only; `http` and private/loopback targets need
+`ROUTER_ALLOW_PRIVATE_CALLBACKS=1`. **This is a behaviour change for local dev**
+— a callback listener on `127.0.0.1` now requires that opt-in.
+
+- Validated at `POST /webhooks` (so the caller gets a 400) *and* again in
+  `callbackClient` where the socket actually opens.
+- `redirect: 'manual'` with per-hop revalidation, capped at 3. One 302 to
+  `169.254.169.254` defeats an entry-point-only check completely.
+- **IPv4-mapped IPv6 must be handled in BOTH spellings.** `new URL()` normalizes
+  `::ffff:127.0.0.1` to `::ffff:7f00:1` before any check sees it, so guarding
+  only the dotted form leaves the bypass wide open. This was a live bug in the
+  first version of the guard.
+- DNS rebinding is **not** fully closed (pinning the resolved IP needs a custom
+  undici Agent). That is a documented known limit in the file, not an oversight
+  — don't let it read as a complete check.
+
+Rate limiting (`lib/rateLimit.ts`) keys on `req.socket.remoteAddress`, **never
+`X-Forwarded-For`**: that header is client-settable, so keying on it allows
+unlimited attempts and is worse than no limiter. The tight cap on
+`POST /sessions` is also the runaway guardrail the future `spawn_session` tool
+will need.
+
+## CLI and multi-instance
+
+`src/cli.ts` is the `bin` entrypoint. Flags do not introduce a second config
+path — each one writes the `ROUTER_*` env var that `config.ts` already reads,
+and **`./index.js` is dynamic-imported as the very last step**. That ordering is
+load-bearing: `config.ts` evaluates `port`, `host`, `dataDir` and
+`channelHealthTimeoutMs` at module-evaluation time, so anything imported
+statically would freeze the config before the flags are applied. Precedence
+falls out as flag > env var > default.
+
+`PersistenceStore` takes a `router.lock` on its dataDir, because `save()`
+rewrites the whole file from a private in-memory list — two routers sharing a
+dataDir silently erase each other's sessions, with no symptom until a restart.
+Three decisions in it that look like bugs but are not:
+
+- **Same-pid re-entry is allowed.** Constructing two stores in one process is
+  legitimate (reloading a snapshot; two `buildServer()` calls in a test), and
+  the footgun being guarded is two OS *processes*.
+- **A corrupt or truncated lock is treated as stale**, not fatal — otherwise a
+  crash mid-write leaves a dataDir that can never be started again without
+  deleting a file by hand.
+- **Process handlers are installed once** for a module-level set of releases,
+  not three per store, which would trip Node's max-listeners warning.
+
+To run a second instance, pass **both** `--port` and `--data-dir`; `--port`
+alone is the mistake the lock exists to catch.
+
+## Product direction (long-term vision, not yet built)
+
+This is where the user wants the project to go — keep this in mind when
+proposing designs, even for unrelated-looking tasks, since most future work
+should compose toward this rather than away from it.
+
+**Core idea**: each session keeps two live lines of communication —
+(1) a direct terminal view/input (like `claude-code-web`'s xterm.js
+approach), and (2) the existing MCP channel connection, which stays enabled
+to accept input from *other* sources beyond webhooks. The channel is the
+generalized "inject something into this specific running session" primitive.
+
+Planned consumers of that channel primitive:
+- **Chrome extension** for annotating web components via screenshot —
+  annotated screenshots should land directly in the *current* session via
+  the channel, not spawn a new one.
+- **Task tracker integration** ("task dir") — attaching a task tracker to
+  the central router so each task can spawn new sessions, human-in-the-loop:
+  a running session triggers creation of a new one via the router itself
+  (implies a `spawn_session` MCP tool, with a rate-limit/cap guardrail
+  against runaway spawning).
+- **Remote session management** — deploy/host the router on a domain so
+  sessions aren't bound to one machine; start/monitor sessions from a phone.
+  This is a distinct, later hardening phase: real auth, HTTPS, session
+  persistence/reattachment across restarts, secret handling for Claude auth
+  on a remote box, idle-timeout/hibernation for cost control.
+
+**Session-management web UI: built (Vite + React SPA).** Source lives in
+`webui/` (`index.html` + `src/`, TypeScript + React); `vite build` emits
+static assets to `public/`, which Express serves exactly as before —
+`src/server.ts` mounts `express.static(publicDir)`, resolved relative to
+`src/`/`dist/` via `import.meta.url` so it works in both `tsx` dev and
+compiled prod. **The server knows nothing about the build**; there is no
+second process at runtime.
+
+- `npm run build` → `build:server` (tsc) + `build:webui` (vite build)
+- `npm run dev:webui` → Vite dev server, which proxies `/sessions`,
+  `/webhooks`, `/fs`, `/health`, `/internal` to the Express port so `fetch`
+  is same-origin in dev and prod alike and the client needs no base-URL config
+- `npm run typecheck` covers both tsconfigs (`webui/` needs its own — the root
+  one sets `rootDir: src` and a DOM-less `lib`)
+- `public/` is generated and **gitignored**; never edit it by hand
+
+`webui/src/api.ts` re-exports the server's own types via `import type … from
+'../../src/types.js'`, so the client can't drift from the contract. Type-only
+imports are erased, so Vite never resolves into `src/` and no server code
+reaches the bundle. React and Vite are **devDependencies** — they're bundled at
+build time, so nothing new is a runtime dep, and `npm pack` still ships only
+`dist/` + the built `public/` (the task-0006 files allowlist).
+
+Styling is **Tailwind v4** (CSS-first — tokens live in `@theme` in
+`webui/src/index.css`; there is deliberately no `tailwind.config.js`) with
+**shadcn/ui** primitives in `webui/src/components/ui/`. Polls every 3s.
+
+Auth follows the rest of the API (see the Security section above): when
+`ROUTER_AUTH_TOKEN` is set, an unauthenticated visitor gets a server-rendered
+login form and **not the app bundle** — `express.static` sits behind the gate.
+`api.ts` redirects to `/login` on a 401 rather than raising a toast on every
+poll tick, and the Sign-out control renders only when `GET /auth/status` says a
+token is configured, so it is never a dead button.
+
+### Design system — read this before adding UI
+
+**The one rule: saturated colour means exactly one thing, session state.**
+Chrome, buttons, borders and text are greyscale; primary actions are near-white
+on dark and near-black on light. There is intentionally **no brand accent
+hue**. Adding a coloured button quietly destroys the property that makes status
+readable at a glance. The rule is repeated as a comment at the top of
+`index.css` so it's found before it's broken.
+
+- **Signal tokens** — `--signal-running` (teal), `--signal-starting` (amber),
+  `--signal-error` (rose), `--signal-stopped` (slate), exposed to Tailwind as
+  `text-signal-*` / `bg-signal-*`. Light-mode values are deliberately darker:
+  the dark teal and amber fail contrast on white, which matters more here than
+  usual precisely because status is carried by colour.
+- **Colour is never the only channel.** `StatusDot` always renders a text label
+  or an `sr-only` accessible name. Selection in the rail is an edge marker plus
+  a surface lift, never a hue.
+- **Two type voices.** IBM Plex **Mono is the default** — ids, ports, paths,
+  pids, timestamps, status, buttons, labels. IBM Plex **Sans is opt-in**
+  (`font-sans`) for prose only: help text, empty states, descriptions. Fonts
+  are bundled via `@fontsource`, latin subsets only, **never a CDN** — this is
+  a localhost tool that must work offline. Use the static packages, not
+  `@fontsource-variable`, whose single stylesheet drags every subset (85 kB of
+  Cyrillic) into the tarball.
+- **`label-eyebrow`** is the custom utility for uppercase micro-labels.
+
+**The signature element is the signal path** (`SignalPath.tsx`), rendered in
+the detail header as `webhook ▸ router ▸ channel :51378 ▸ claude #4242`. Every
+hop is derived from real record data and dims when that data is absent, so it
+doubles as diagnostics: a dim **channel** hop means the MCP subprocess never
+bound its port — the single most-documented failure mode in this codebase — and
+a dim **agent** hop means no process is attached. Keep everything around it
+quiet; this is the one place the design spends boldness.
+
+**Reserved slots — build into these rather than beside them:**
+
+- The detail pane is **tabbed** (Overview / Activity / Terminal). The Terminal
+  tab already exists and is disabled, so the pty view (backlog item 1) drops in
+  without restructuring the pane.
+- `EventTimeline.tsx` renders content through an `EventContent` dispatcher
+  rather than assuming a string, so image content blocks (backlog item 3) are
+  one extra branch, not a rewrite.
+- `AppShell.tsx` owns **no data fetching** — it takes the rail and detail as
+  slots. That is what lets the hosted-auth phase wrap it in an unauthenticated
+  state without untangling chrome from data loading. Keep it that way.
+- The topbar leaves room for an instance/host switcher (tasks 0010/0012).
+- The command palette's actions are described as data, so a new verb ("attach
+  terminal", "switch instance") is one entry rather than new UI.
+
+**Mobile is a first-class target — verified at 320/360/390/414/768px**, not
+just asserted from CSS. Two local edits to the generated shadcn primitives keep
+it working, and they must survive any `shadcn add --overwrite`:
+`dialog.tsx` and `alert-dialog.tsx` both carry `max-h-[calc(100dvh-2rem)]
+overflow-y-auto` (marked `LOCAL CHANGE` in the files). Without it a tall dialog
+— the directory picker on a phone — renders its footer *below* the viewport
+with no way to scroll to it, so "Use this folder" is simply unclickable. Both
+files also drop to `p-4` on small screens.
+
+Other mobile-specific decisions worth not undoing: the topbar brand needs
+`min-w-0` + `truncate` or it wraps onto three lines and blows out the
+fixed-height header; the New session button collapses to its icon below `sm`
+(the label costs ~90px of a 390px bar); the detail tab strip is wrapped in a
+`no-scrollbar overflow-x-auto` container because at 320px the three tabs are
+~2px wider than the viewport; and the picker's rows and toolbar buttons get
+taller tap targets below `sm`. When changing layout, re-check with
+`documentElement.scrollWidth > innerWidth` at 320px — that is the check that
+catches a sideways-scrolling page.
+
+**The `@/` alias is declared in three places and they must stay in sync:**
+`vite.config.ts` (build), `webui/tsconfig.json` (typecheck), and
+`vitest.config.ts` (tests — vitest does **not** read `vite.config.ts` when it
+has its own config). The root `tsconfig.json` also carries it, solely so the
+shadcn CLI resolves components into `webui/src/` instead of creating a literal
+`./@` directory; run `npx shadcn@4 add <component>` from the **repo root**, not
+from `webui/` (which has no `package.json` and hangs the dependency install).
+
+**Why this replaced the static `app.js` — don't reintroduce the pattern.**
+The old UI rebuilt whole subtrees with `innerHTML` on every poll tick, and the
+same bug class bit twice: the detail pane wiped out whatever the user was
+mid-typing in the webhook input (and dropped its focus), and the directory
+picker detached the `<li>` mid-double-click so the second half of the gesture
+landed on a replaced element. Both carried hand-written workarounds — capture
+value/focus immediately before the rebuild and bail out while typing; patch row
+classes instead of re-rendering — that were easy to undo by accident.
+
+Both workarounds are **deleted, not ported**. React keeps the elements mounted,
+so the properties hold for free. Two jsdom test files pin them so the pattern
+can't creep back:
+
+- `test/unit/webui/sessionDetail.test.tsx` — types into the composer, waits for
+  a real 3s poll tick, then asserts the value, the focus *and* that it's the
+  same element instance. (Verified this fails if the composer is keyed so it
+  remounts per tick.)
+- `test/unit/webui/browseDialog.test.tsx` — asserts a clicked row is still the
+  same connected node afterwards, which is the property double-click depends
+  on, plus filter/denied-path/selection behaviour.
+
+Note the webui tests are `.tsx` and opt into a DOM with a
+`// @vitest-environment jsdom` docblock; the default environment stays `node`
+for the server tests. jsdom implements neither `HTMLDialogElement.showModal`
+nor `scrollIntoView`, so the dialog tests stub the former and the picker
+optional-calls the latter.
+
+**Next.js was considered and rejected** for this: it's a server framework and
+we already have Express, SSR/RSC/routing buy nothing for a localhost SPA over a
+REST API, and it would bloat the npm CLI package that the publish tasks are
+trying to keep small. Vite gives the declarative rendering (and the bundler that
+the planned xterm.js terminal view needs) without a second server.
+
+**Working-directory picker**: the New session dialog's workDir field has a
+"Browse…" button opening a second `<dialog>` backed by `GET /fs/browse`
+(`src/routes/filesystem.ts`). Browser APIs can't hand back an absolute
+filesystem path, and the consumer of `workDir` is a `node-pty` process on the
+same box, so the router does the listing itself. Response carries `roots`
+(drive letters on win32 — `parent` is null at a root, so without these a drive
+root is a dead end), `separator`, `home`, and `entries[].hidden`; dotfolders
+are listed only with `showHidden=1`. Permission-denied dirs (Windows scatters
+reparse-point junctions through AppData that EPERM on `scandir`) map to a
+403 `AccessDeniedError` rather than an unhandled 500.
+
+Picker interaction rules, preserved in `webui/src/components/BrowseDialog.tsx`:
+click selects, double-click/Enter opens, Backspace goes up, arrows move the
+highlight, and a filter that hides the highlighted row drops it (so "Use this
+folder" can't point at a row the user can no longer see). Rows are keyed by
+path, so React updates classes in place — which is what makes click-then-
+double-click work without the class-patching hack the old `app.js` needed.
+
+One subtlety worth keeping: the scroll-into-view for a newly selected row runs
+in a `useEffect` on the selection, *not* inside the click handler. Calling it
+inline queries the DOM before React has applied the new class and scrolls to
+the previously selected row.
+
+### Terminal view — built
+
+Both lines of communication into a session are now reachable from the browser:
+the MCP channel (events/replies) and the **pty stream** (a real terminal).
+
+- `GET /sessions/:id/terminal` is a **WebSocket** upgrade (`src/routes/terminal.ts`,
+  `ws@8` — the project's first runtime dependency added for webui work).
+  Everything else the webui uses is bundled at build time.
+- Because an upgrade needs the raw `http.Server`, `src/index.ts` now creates one
+  explicitly. **`buildServer()` still returns a plain Express app** and exposes
+  `registry`/`adapters` on `app.locals`, so the supertest-based tests keep
+  running without binding a port. Don't "tidy" that into a changed return type.
+- Refusals happen **at the upgrade** with a real status — 404 for an unknown
+  session or one with no live process, 501 for an adapter with no pty.
+  Accepting the socket and then closing it would leave the browser showing a
+  terminal that connected and vanished with nothing to explain.
+- Protocol is tagged JSON so keystrokes and resizes stay distinguishable:
+  client sends `{type:'input'|'resize'}`, server sends
+  `{type:'ready'|'output'|'exit'|'error'}`. `ready` carries the scrollback.
+
+**`attachTerminal` is an OPTIONAL member of `SessionAdapter`.** That is
+deliberate — the core stays agent-agnostic, and an adapter that isn't
+pty-backed (the Codex stub, or anything API-driven later) simply doesn't
+implement it. Never make the core assume a session has a terminal.
+
+**Three properties that must not regress:**
+
+1. **Detaching never kills the pty.** Closing a tab, switching tabs, or a
+   dropped socket only removes a listener. Verified live: attached, detached,
+   and `claude.exe` was still running. `terminalSession.test.ts` asserts
+   `pty.kill` is not called.
+2. **Scrollback is separate from the error tail.** `TerminalSession` keeps a
+   96KB ring buffer replayed on attach, so a terminal opened mid-session isn't
+   blank. `ClaudeAdapter`'s 4KB `outputTail` is a different thing — it exists
+   only to put recent CLI output into a *spawn failure* message. Conflating
+   them either blows memory on the error path or replays nothing.
+3. **Sub-2 resize dimensions are ignored, not clamped.** A hidden or
+   not-yet-laid-out terminal legitimately measures 0; clamping it up to 2
+   resizes the real pty and wrecks the view for every other attached client.
+
+**Resize policy:** the pty has one size, so with several terminals attached the
+most recent resize wins — one client shrinking its window shrinks everyone's.
+Acceptable for a single-operator tool; documented rather than left to surprise.
+
+**On-screen key bar** (`webui/src/components/terminalKeys.ts`): a phone keyboard
+has no Esc, Tab, Ctrl, Alt or arrows, so most of Claude Code's shortcuts are
+unreachable there — including **Shift+Tab, the only way to cycle permission
+mode**. The bar sends the right sequences as ordinary `{type:'input'}` frames.
+
+The list was read from the running TUI's own `?` panel (v2.1.220) rather than
+guessed, and the sequences were verified against a live session — sending
+**CSI Z (`\x1b[Z`)** really does cycle the footer through
+`manual → accept edits → plan mode → auto mode`. If Claude Code's shortcuts
+change, re-read that panel rather than guessing; the quickest way is to attach
+to a session's terminal socket, send `?`, and reattach to read the scrollback.
+
+Two details worth keeping: buttons call `preventDefault()` on **mousedown** so
+pressing one doesn't blur the terminal (which on a phone dismisses the
+keyboard), and focus is returned to the terminal after the write. The strip
+scrolls inside its own container to hold the 320px floor.
+
+**Client:** `webui/src/components/SessionTerminal.tsx`, xterm 6 + fit addon,
+**lazy-loaded** via `React.lazy` — it's ~340 kB, more than the rest of the app
+combined, for a tab most sessions never open. It mounts only while its tab is
+active (so clicking through sessions doesn't open sockets), themes itself from
+our CSS tokens and re-skins on theme toggle, and shows honest connection state
+with a reconnect action.
+
+**Destructive-action guard, updated.** Delete used to fire a native blocking
+`confirm()`. It is now a shadcn `AlertDialog` that names the agent and folder
+being killed. The guard is unchanged in intent — the *blocking* part is gone,
+which also means this UI can be driven by browser automation without a modal
+freezing the session. `alert()` on failure likewise became a toast. Feedback
+generally goes through `sonner`; keep the rule that an action's name survives
+the flow (a control labelled "Remove" produces "Session removed").
+
+Backlog, roughly in the order it's likely to get picked up:
+1. ~~Browser-based terminal view~~ — **built**, see the Terminal section above.
+   (`C:\Projects\claude-code-web` remains a separate third-party project used
+   only as an architecture reference, **not** something we own or depend on.)
+2. "Default/current session" concept for the webhook API (currently
+   requires explicit `sessionId` in the URL).
+3. Extend `AdapterEvent` (`src/types.ts`, currently `content: string` only)
+   to carry image content blocks, for the screenshot-annotation workflow.
+4. `spawn_session` MCP tool for session-triggers-session, with a cap.
+5. Remote/hosted deployment hardening (see above). The **application** side is
+   now done — shared-token auth covering HTTP and the WebSocket upgrade, a
+   `workDir` allowlist, `callback_url` SSRF guards and rate limiting (see the
+   Security section). What remains is deployment: an identity layer at the edge
+   (Cloudflare Access over the whole hostname, plus a service token for CI
+   webhook senders), HTTPS, secret handling for Claude auth on a remote box,
+   session persistence/reattachment across restarts, and idle hibernation.
+
+## Deferred / open investigation threads
+
+- **`--teammate-mode in-process`**: a Claude Code CLI flag used by
+  `kbwo/ccmanager` to avoid conflicts between Claude Code's own multi-agent
+  teams feature and external pty-based session management. Not yet
+  investigated for relevance to our pty setup — worth checking whether our
+  router should pass it too.
+- **Replace hand-rolled ANSI parsing with `@xterm/headless`**: our
+  `toPlainText()` regex approach in `processManager.ts` is fragile (already
+  broke once on cursor-forward rendering). `ccmanager` uses `@xterm/headless`
+  (a real terminal-emulator library) to track screen state instead of
+  regexing raw escape codes. Worth adopting for dialog detection once the
+  webui work above is further along.
+
+## External reference projects (not owned by this repo)
+
+- `C:\Projects\claude-code-web` — third-party web terminal for Claude Code
+  (WebSocket + `node-pty` + `xterm.js`, human-driven, no webhook/channel
+  concept). Used only as an architecture reference for the browser-terminal
+  and `findClaudeCommand()` patterns. Do not treat it as part of this
+  project or assume it's ours.
+- `GWUDCAP/cc-sessions` and `kbwo/ccmanager` — researched externally for
+  design ideas around multi-session CLI management; not dependencies.
+
+## Testing
+
+```bash
+npm test          # unit tests, no real claude process spawned
+npx tsc -p tsconfig.json   # typecheck
+```
+
+Manual end-to-end smoke test (spawns a real `claude` process) is documented
+in `README.md`.
