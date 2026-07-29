@@ -1,4 +1,7 @@
 node_modules/
 dist/
+# Vite build output — sources live in webui/
+public/
 .env
 *.log
+.taskdir/tasks/

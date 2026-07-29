@@ -12,7 +12,14 @@
     "forceConsistentCasingInFileNames": true,
     "declaration": false,
     "sourceMap": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    // Declared solely so the shadcn CLI (which reads the tsconfig at the repo
+    // root) resolves `@/` to the webui source when scaffolding components.
+    // `include` below is server-only, so this path affects no server build.
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["webui/src/*"]
+    }
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "test"]
