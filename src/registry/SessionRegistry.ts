@@ -4,6 +4,8 @@ import type { EventStore } from '../delivery/eventStore.js';
 import { SessionNotFoundError } from '../lib/errors.js';
 import { newSessionId } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
+import { assertAllowedDirectory } from '../lib/workspaceRoots.js';
+import { config } from '../config.js';
 import type { CreateSessionInput, ReplyEvent, SessionRecord, SessionStatus } from '../types.js';
 import { PersistenceStore } from './persistence.js';
 
@@ -15,14 +17,23 @@ export interface RegistryListFilter {
 export class SessionRegistry {
   private readonly records = new Map<string, SessionRecord>();
   private readonly handles = new Map<string, AdapterHandle>();
+  /** In-flight background starts, keyed by session id (see whenSettled). */
+  private readonly pending = new Map<string, Promise<void>>();
   private readonly store: PersistenceStore;
   private saveTimer: NodeJS.Timeout | null = null;
+
+  private readonly allowedRoots: string[];
 
   constructor(
     private readonly adapters: Record<string, SessionAdapter>,
     dataDir: string,
     private readonly eventStore: EventStore,
+    /** Directories a session may be rooted at. Defaults to config; injectable
+     * so tests are deterministic across platforms (os.tmpdir() happens to sit
+     * inside the home directory on Windows but not elsewhere). */
+    allowedRoots: string[] = config.allowedRoots,
   ) {
+    this.allowedRoots = allowedRoots;
     this.store = new PersistenceStore(dataDir);
     this.restore();
   }
@@ -74,10 +85,38 @@ export class SessionRegistry {
     return adapter;
   }
 
-  async create(input: CreateSessionInput): Promise<SessionRecord> {
+  /**
+   * Registers the session and returns immediately in `starting`, spawning the
+   * agent in the background. Spawning a Claude session takes seconds (pty
+   * boot -> MCP handshake -> channel port bind), and blocking the HTTP
+   * response for that long left the caller — and the webui's create dialog —
+   * stuck with no feedback. Failures land on the record as
+   * `status: 'error'` + `lastError` instead of rejecting, so they surface in
+   * the session list rather than as a lost HTTP error.
+   *
+   * Callers that need the terminal state (tests, scripts) await
+   * `whenSettled(id)`.
+   */
+  create(input: CreateSessionInput): SessionRecord {
+    const adapter = this.getAdapter(input.agentType);
+
+    // workDir policy is the ROUTER's, not an agent's, so it is enforced here
+    // rather than in adapter.preflight — otherwise every future adapter has to
+    // reimplement it and one that forgets is silently insecure. Runs before
+    // preflight so nothing agent-specific happens for a path we will refuse,
+    // and the caller gets a synchronous 400/403 instead of a 201 that dies.
+    // The resolved (symlink-free) path is what gets recorded and spawned in.
+    const workDir = assertAllowedDirectory(input.workDir, this.allowedRoots);
+    input = { ...input, workDir };
+
+    // Adapters that can never start (the Codex stub) reject here, before a
+    // record exists, so the API keeps returning a synchronous 501 rather than
+    // a 201 that immediately flips to error.
+    adapter.preflight?.(input);
+
     const id = newSessionId();
     const now = new Date().toISOString();
-    let record: SessionRecord = {
+    const record: SessionRecord = {
       id,
       agentType: input.agentType,
       status: 'starting',
@@ -90,29 +129,57 @@ export class SessionRegistry {
     this.records.set(id, record);
     this.scheduleSave();
 
+    this.pending.set(
+      id,
+      this.startSession(adapter, input, id).finally(() => {
+        this.pending.delete(id);
+      }),
+    );
+
+    return record;
+  }
+
+  private async startSession(adapter: SessionAdapter, input: CreateSessionInput, id: string): Promise<void> {
     try {
-      const adapter = this.getAdapter(input.agentType);
       const handle = await adapter.create(input, id);
+
+      // The session may have been deleted while it was still starting. The
+      // handle only exists now, so nothing else can clean it up — tear it
+      // down here or the spawned process is orphaned.
+      if (!this.records.has(id)) {
+        logger.info('Session removed while starting; destroying freshly created handle', { sessionId: id });
+        await adapter.destroy(handle).catch((err) => {
+          logger.error('Failed to destroy handle for removed session', { sessionId: id, error: String(err) });
+        });
+        return;
+      }
+
       this.handles.set(id, handle);
       adapter.onReply(handle, (reply: ReplyEvent) => {
         this.eventStore.recordReply(reply);
         void deliverReply(reply);
       });
-      record = { ...record, status: 'running', adapterInfo: handle.info, updatedAt: new Date().toISOString() };
-      this.records.set(id, record);
-      this.scheduleSave();
-      return record;
+      this.patch(id, { status: 'running', adapterInfo: handle.info });
     } catch (err) {
-      record = {
-        ...record,
-        status: 'error',
-        lastError: err instanceof Error ? err.message : String(err),
-        updatedAt: new Date().toISOString(),
-      };
-      this.records.set(id, record);
-      this.scheduleSave();
-      throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      logger.warn('Session failed to start', { sessionId: id, error: message });
+      this.patch(id, { status: 'error', lastError: message });
     }
+  }
+
+  /** Applies an update only if the record still exists — a session deleted
+   * mid-start must not be resurrected by a late status write. */
+  private patch(id: string, changes: Partial<SessionRecord>): void {
+    const existing = this.records.get(id);
+    if (!existing) return;
+    this.records.set(id, { ...existing, ...changes, updatedAt: new Date().toISOString() });
+    this.scheduleSave();
+  }
+
+  /** Resolves once the background start for `id` has settled (running or
+   * error). Resolves immediately for ids that are not starting. */
+  async whenSettled(id: string): Promise<void> {
+    await this.pending.get(id);
   }
 
   get(id: string): SessionRecord {

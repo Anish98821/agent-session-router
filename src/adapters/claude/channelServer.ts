@@ -16,6 +16,7 @@
  *   ROUTER_CHANNEL_PORT      - local port this script's HTTP listener binds to
  *   ROUTER_CALLBACK_BASE_URL - base URL of the router, for POSTing replies back
  *   ROUTER_SESSION_ID        - the session id this channel belongs to
+ *   ROUTER_CHANNEL_TOKEN     - per-session secret presented when POSTing replies
  */
 import http from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -25,6 +26,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 const PORT = Number(process.env.ROUTER_CHANNEL_PORT ?? 0);
 const CALLBACK_BASE_URL = process.env.ROUTER_CALLBACK_BASE_URL ?? '';
 const SESSION_ID = process.env.ROUTER_SESSION_ID ?? '';
+const CHANNEL_TOKEN = process.env.ROUTER_CHANNEL_TOKEN ?? '';
 
 if (!PORT || !CALLBACK_BASE_URL || !SESSION_ID) {
   process.stderr.write('channelServer: missing ROUTER_CHANNEL_PORT/ROUTER_CALLBACK_BASE_URL/ROUTER_SESSION_ID env vars\n');
@@ -72,7 +74,13 @@ mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     const res = await fetch(`${CALLBACK_BASE_URL}/internal/adapters/claude/${SESSION_ID}/reply`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        // Identifies this subprocess as the channel for its session. The
+        // router's /internal route is not covered by the operator auth token,
+        // so this is the credential that route checks.
+        ...(CHANNEL_TOKEN ? { authorization: `Bearer ${CHANNEL_TOKEN}` } : {}),
+      },
       body: JSON.stringify({ text, eventId: args?.event_id }),
       signal: AbortSignal.timeout(10_000),
     });

@@ -1,12 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliverReply, registerCallback } from '../../src/delivery/callbackClient.js';
+import { config } from '../../src/config.js';
 import type { ReplyEvent } from '../../src/types.js';
 
+/** These cover delivery mechanics — registration, JSON body, failure handling.
+ * The SSRF policy that decides *which* URLs may be fetched at all is a separate
+ * concern with its own suite (safeFetch.test.ts), so these opt into private
+ * targets rather than fighting it with contrived public hostnames. */
 describe('callbackClient', () => {
   const originalFetch = global.fetch;
+  const originalAllowPrivate = config.allowPrivateCallbacks;
+
+  beforeEach(() => {
+    config.allowPrivateCallbacks = true;
+  });
 
   afterEach(() => {
     global.fetch = originalFetch;
+    config.allowPrivateCallbacks = originalAllowPrivate;
   });
 
   it('POSTs the reply JSON to the registered callback_url', async () => {

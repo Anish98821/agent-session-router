@@ -24,6 +24,14 @@ import type { AdapterHandle, SessionAdapter } from '../SessionAdapter.js';
 export class CodexAdapter implements SessionAdapter {
   readonly agentType = 'codex' as const;
 
+  /** Fails before a session record is created, so callers keep getting a
+   * synchronous 501 rather than a 201 that instantly flips to error. */
+  preflight(_input: CreateSessionInput): void {
+    throw new NotImplementedError(
+      'CodexAdapter: Codex CLI adapter is not implemented yet (planned for v1.1, see class doc comment).',
+    );
+  }
+
   async create(_input: CreateSessionInput, _sessionId: string): Promise<AdapterHandle> {
     throw new NotImplementedError(
       'CodexAdapter.create: Codex CLI adapter is not implemented yet (planned for v1.1, see class doc comment).',

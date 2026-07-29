@@ -7,9 +7,19 @@ export class MockAdapter implements SessionAdapter {
   readonly agentType: AgentType = 'claude';
   public delivered: AdapterEvent[] = [];
   public destroyed: string[] = [];
+  /** workDirs create() was actually called with — lets a test assert that a
+   * refused request never reached the adapter at all. */
+  public created: string[] = [];
   private replyCallbacks = new Map<string, (reply: ReplyEvent) => void>();
+  /** Set to make create() reject, exercising the failed-start path. */
+  public createError: Error | null = null;
+  /** Set to hold create() open, so tests can act while a session is `starting`. */
+  public createDelayMs = 0;
 
   async create(_input: CreateSessionInput, sessionId: string): Promise<AdapterHandle> {
+    this.created.push(_input.workDir);
+    if (this.createDelayMs) await new Promise((r) => setTimeout(r, this.createDelayMs));
+    if (this.createError) throw this.createError;
     return { sessionId, info: { channelPort: 0, mcpConfigPath: 'mock' } };
   }
 

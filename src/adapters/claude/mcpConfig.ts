@@ -1,25 +1,40 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
 
 /** Resolves the channel subprocess entrypoint. Prefers the compiled dist
  * output (production/`npm start`); falls back to running the TS source
- * directly via tsx's ESM loader (dev mode, `npm run dev`, before a build). */
+ * directly via tsx's ESM loader (dev mode, `npm run dev`, before a build).
+ *
+ * Every path here must be absolute. Claude Code spawns this MCP server with
+ * its cwd set to the *session's workDir*, not the router's — so a bare
+ * `tsx/esm` specifier resolved against that workDir and only worked when the
+ * session happened to be created inside this repo. Anywhere else the loader
+ * failed with ERR_MODULE_NOT_FOUND, the channel never bound its port, and the
+ * session died with "no MCP server configured with that name". Resolve tsx
+ * relative to *this module* instead. */
 function resolveChannelServerCommand(): { command: string; args: string[] } {
   const compiledJs = path.join(thisDir, 'channelServer.js');
   if (fs.existsSync(compiledJs)) {
     return { command: process.execPath, args: [compiledJs] };
   }
   const sourceTs = path.join(thisDir, 'channelServer.ts');
-  return { command: process.execPath, args: ['--import', 'tsx/esm', sourceTs] };
+  const tsxEsmLoader = pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href;
+  return { command: process.execPath, args: ['--import', tsxEsmLoader, sourceTs] };
 }
 
 export interface McpConfigOptions {
   sessionId: string;
   channelPort: number;
   callbackBaseUrl: string;
+  /** Per-session secret the channel subprocess presents when POSTing replies
+   * back to /internal. The subprocess is spawned by Claude Code, not by us, so
+   * env in this file is the only channel we have to give it a credential —
+   * without one, turning on auth would silently 401 every reply. */
+  channelToken: string;
 }
 
 export interface WrittenMcpConfig {
@@ -42,6 +57,7 @@ export function writeMcpConfig(sessionDir: string, options: McpConfigOptions): W
           ROUTER_CHANNEL_PORT: String(options.channelPort),
           ROUTER_CALLBACK_BASE_URL: options.callbackBaseUrl,
           ROUTER_SESSION_ID: options.sessionId,
+          ROUTER_CHANNEL_TOKEN: options.channelToken,
         },
       },
     },

@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type ErrorRequestHandler } from 'express';
 import { buildAdapterRegistry } from './adapters/AdapterRegistry.js';
 import type { ClaudeAdapter } from './adapters/claude/ClaudeAdapter.js';
@@ -7,9 +9,13 @@ import { EventStore } from './delivery/eventStore.js';
 import { statusCodeForError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { SessionRegistry } from './registry/SessionRegistry.js';
+import { credentialFrom } from './lib/auth.js';
+import { rateLimiter } from './lib/rateLimit.js';
+import { buildAuthGate } from './routes/auth.js';
 import { sessionsRouter } from './routes/sessions.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { statusRouter } from './routes/status.js';
+import { filesystemRouter } from './routes/filesystem.js';
 import type { AgentType } from './types.js';
 
 export interface BuildServerOptions {
@@ -17,6 +23,15 @@ export interface BuildServerOptions {
    * instead of spawning real Claude/Codex processes. */
   adapters?: Record<AgentType, SessionAdapter>;
   dataDir?: string;
+  /** Overrides `config.authToken`. Tests set this to exercise the gate without
+   * mutating process env; `undefined` means auth is off. */
+  authToken?: string;
+  /** Directories a session may be rooted at, and the picker may list.
+   * Defaults to `config.allowedRoots`. */
+  allowedRoots?: string[];
+  /** Set false to disable request rate limiting. Tests that fire many requests
+   * in a tight loop turn it off; production never should. */
+  rateLimit?: boolean;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -29,23 +44,68 @@ export function buildServer(options: BuildServerOptions = {}) {
   const dataDir = options.dataDir ?? config.dataDir;
   const adapters = options.adapters ?? buildAdapterRegistry(dataDir, config.callbackBaseUrl);
   const eventStore = new EventStore();
-  const registry = new SessionRegistry(adapters, dataDir, eventStore);
+  const allowedRoots = options.allowedRoots ?? config.allowedRoots;
+  const registry = new SessionRegistry(adapters, dataDir, eventStore, allowedRoots);
+
+  // Exposed for things that need the wiring but can't be Express middleware —
+  // the terminal WebSocket needs the raw http.Server, so it's attached in
+  // index.ts. Kept on `locals` rather than changing the return type, so the
+  // supertest-based tests keep working against a plain app.
+  app.locals.registry = registry;
+  app.locals.adapters = adapters;
+
+  // Auth goes on BEFORE express.static and every router, so an unauthenticated
+  // visitor gets the login form and not the app bundle.
+  //
+  // It does NOT cover the terminal WebSocket: that upgrade is served off the
+  // raw http.Server and never enters this middleware stack. `authGate.allows`
+  // is exposed on app.locals and checked explicitly in routes/terminal.ts —
+  // if you touch either, keep both.
+  // Ahead of auth so an unauthenticated flood is bounded too.
+  if (options.rateLimit !== false) app.use(rateLimiter());
+
+  const authGate = buildAuthGate(options.authToken ?? config.authToken);
+  app.locals.authGate = authGate;
+  app.use(authGate.middleware);
+  app.use(authGate.router);
 
   app.get('/health', (_req, res) => res.json({ ok: true }));
+
+  // Session-management web UI (static, no build step) — lives one directory
+  // up from both src/ (dev, via tsx) and dist/ (prod, after tsc), so this
+  // relative path resolves the same in either case.
+  const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+  app.use(express.static(publicDir));
 
   app.use(sessionsRouter(registry));
   app.use(webhooksRouter(registry, adapters, eventStore));
   app.use(statusRouter(registry, eventStore));
+  // Same roots as session creation: a picker that offers folders POST
+  // /sessions would refuse is incoherent, and the enumeration is itself a leak.
+  app.use(filesystemRouter(allowedRoots));
 
   // Internal route: the Claude channel subprocess's `reply` tool POSTs here
   // when Claude replies. Not part of the public API surface.
+  //
+  // This route is skipped by the operator auth middleware and authenticates
+  // itself instead, on a per-session channel token. That is not a shortcut: the
+  // channel subprocess is spawned by Claude Code and configured only through
+  // env in its generated .mcp.json, so it cannot hold the operator secret.
+  // Gating it on the operator token would 401 every reply — silently, since the
+  // failure surfaces only inside the agent's tool result.
   app.post('/internal/adapters/claude/:sessionId/reply', (req, res) => {
+    const claudeAdapter = adapters.claude as Partial<ClaudeAdapter>;
+    const presented = credentialFrom(req);
+    if (!claudeAdapter.verifyChannelToken?.(req.params.sessionId, presented)) {
+      res.status(401).json({ error: 'Invalid channel token' });
+      return;
+    }
+
     const { text, eventId } = req.body as { text?: string; eventId?: string };
     if (!text) {
       res.status(400).json({ error: 'Missing "text"' });
       return;
     }
-    const claudeAdapter = adapters.claude as Partial<ClaudeAdapter>;
     const delivered = claudeAdapter.handleReplyFromChannel?.(req.params.sessionId, text, eventId) ?? false;
     if (!delivered) {
       res.status(404).json({ error: 'No live session/reply handler for this session id' });

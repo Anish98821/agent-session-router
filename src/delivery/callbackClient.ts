@@ -1,4 +1,6 @@
+import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
+import { postToCallbackUrl } from '../lib/safeFetch.js';
 import type { ReplyEvent } from '../types.js';
 
 const pending = new Map<string, string>(); // eventId -> callback_url
@@ -15,11 +17,10 @@ export async function deliverReply(reply: ReplyEvent): Promise<boolean> {
   if (!callbackUrl) return false;
 
   try {
-    const res = await fetch(callbackUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(reply),
-      signal: AbortSignal.timeout(10_000),
+    // Validated again here, not just at registration: this is the call that
+    // actually opens a socket, and redirects are re-checked per hop.
+    const res = await postToCallbackUrl(callbackUrl, reply, {
+      allowPrivate: config.allowPrivateCallbacks,
     });
     if (!res.ok) {
       logger.warn('Callback URL responded with non-2xx', { callbackUrl, status: res.status });

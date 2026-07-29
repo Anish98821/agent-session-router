@@ -13,14 +13,16 @@ const CreateSessionSchema = z.object({
 export function sessionsRouter(registry: SessionRegistry): Router {
   const router = Router();
 
-  router.post('/sessions', async (req, res, next) => {
+  // Returns 201 immediately with the record in `starting`; the agent spawns in
+  // the background and the record moves to `running` or `error` (+ lastError).
+  // Poll GET /sessions/:id to observe the transition.
+  router.post('/sessions', (req, res, next) => {
     try {
       const parsed = CreateSessionSchema.safeParse(req.body);
       if (!parsed.success) {
         throw new ValidationError(parsed.error.issues.map((i) => i.message).join('; '));
       }
-      const record = await registry.create(parsed.data);
-      res.status(201).json(record);
+      res.status(201).json(registry.create(parsed.data));
     } catch (err) {
       next(err);
     }

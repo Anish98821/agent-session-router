@@ -6,6 +6,8 @@ import type { EventStore } from '../delivery/eventStore.js';
 import { registerCallback } from '../delivery/callbackClient.js';
 import { SessionNotRunningError, ValidationError } from '../lib/errors.js';
 import { newEventId } from '../lib/ids.js';
+import { assertSafeCallbackUrl } from '../lib/safeFetch.js';
+import { config } from '../config.js';
 import type { AgentType } from '../types.js';
 
 const META_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -56,6 +58,15 @@ export function webhooksRouter(
         const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : String(req.body ?? '');
         if (!raw) throw new ValidationError('Request body was empty');
         envelope = { content: raw };
+      }
+
+      // Validate before accepting the event, so a caller that sent an
+      // unreachable-by-policy callback_url learns at POST time rather than
+      // having the reply silently vanish into a logged warning much later.
+      if (envelope.callback_url) {
+        await assertSafeCallbackUrl(envelope.callback_url, {
+          allowPrivate: config.allowPrivateCallbacks,
+        });
       }
 
       const event = {

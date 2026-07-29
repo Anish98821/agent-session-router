@@ -1,27 +1,54 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
-import type { ChildProcess } from 'node:child_process';
+import type { IPty } from 'node-pty';
+import { secretsMatch } from '../../lib/auth.js';
+import { config } from '../../config.js';
 import { newReplyId } from '../../lib/ids.js';
 import { logger } from '../../lib/logger.js';
 import type { AdapterEvent, ClaudeAdapterInfo, CreateSessionInput, ReplyEvent } from '../../types.js';
-import type { AdapterHandle, SessionAdapter } from '../SessionAdapter.js';
+import type {
+  AdapterHandle,
+  SessionAdapter,
+  TerminalAttachment,
+  TerminalListener,
+} from '../SessionAdapter.js';
 import { allocatePort } from './portAllocator.js';
 import { writeMcpConfig } from './mcpConfig.js';
-import { spawnClaudeSession } from './processManager.js';
+import { PTY_COLS, PTY_ROWS, spawnClaudeSession } from './processManager.js';
+import { TerminalSession } from './terminalSession.js';
 
 interface ClaudeHandleState {
   sessionId: string;
   port: number;
-  process: ChildProcess;
+  process: IPty;
   mcpConfigPath: string;
   replyCallback?: (reply: ReplyEvent) => void;
+  terminal: TerminalSession;
+  /** Secret this session's channel subprocess presents on /internal replies. */
+  channelToken: string;
 }
 
-const HEALTH_POLL_TIMEOUT_MS = 10_000;
 const HEALTH_POLL_INTERVAL_MS = 250;
 
-async function waitForHealth(port: number): Promise<void> {
-  const deadline = Date.now() + HEALTH_POLL_TIMEOUT_MS;
+export interface WaitForHealthOptions {
+  timeoutMs: number;
+  /** Lets the poll abort the moment the pty dies instead of burning the full
+   * timeout on a process that is never coming back. */
+  hasExited: () => boolean;
+  /** Tail of the pty's output, surfaced in the failure message — without it
+   * the timeout says nothing about *why* Claude never got to the MCP server. */
+  recentOutput: () => string;
+}
+
+async function waitForHealth(port: number, options: WaitForHealthOptions): Promise<void> {
+  const deadline = Date.now() + options.timeoutMs;
   while (Date.now() < deadline) {
+    if (options.hasExited()) {
+      throw new Error(
+        `Claude process exited before the channel subprocess on port ${port} came up.` +
+          formatDiagnostics(options.recentOutput()),
+      );
+    }
     try {
       const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) });
       if (res.ok) return;
@@ -30,7 +57,18 @@ async function waitForHealth(port: number): Promise<void> {
     }
     await new Promise((r) => setTimeout(r, HEALTH_POLL_INTERVAL_MS));
   }
-  throw new Error(`Channel subprocess on port ${port} did not become healthy within ${HEALTH_POLL_TIMEOUT_MS}ms`);
+  throw new Error(
+    `Channel subprocess on port ${port} did not become healthy within ${options.timeoutMs}ms.` +
+      formatDiagnostics(options.recentOutput()),
+  );
+}
+
+function formatDiagnostics(output: string): string {
+  const trimmed = output.trim();
+  if (!trimmed) {
+    return ' The Claude CLI produced no output at all — check that `claude` is on PATH and can start in this workDir.';
+  }
+  return ` Last output from the Claude CLI:\n${trimmed.slice(-1200)}`;
 }
 
 /**
@@ -47,31 +85,76 @@ export class ClaudeAdapter implements SessionAdapter {
   constructor(
     private readonly dataDir: string,
     private readonly callbackBaseUrl: string,
+    private readonly healthTimeoutMs: number = config.channelHealthTimeoutMs,
   ) {}
 
   async create(input: CreateSessionInput, sessionId: string): Promise<AdapterHandle> {
     const port = await allocatePort();
     const sessionDir = path.join(this.dataDir, 'sessions', sessionId);
+    // Session-scoped, so one session's channel cannot post replies as another,
+    // and so the /internal route stays closed even when callbackBaseUrl is a
+    // public URL (which --host / --callback-base-url both make possible).
+    const channelToken = crypto.randomBytes(32).toString('hex');
     const { path: mcpConfigPath } = writeMcpConfig(sessionDir, {
       sessionId,
       channelPort: port,
       callbackBaseUrl: this.callbackBaseUrl,
+      channelToken,
     });
+
+    let exited = false;
+    let outputTail = '';
+
+    // Created before the spawn so no output is missed between the pty
+    // starting and the terminal buffer existing — the trust prompt and any
+    // early failure both land in the first few hundred milliseconds.
+    let terminal: TerminalSession | undefined;
 
     const child = spawnClaudeSession({
       workDir: input.workDir,
       mcpConfigPath,
-      onStdout: (chunk) => logger.info('claude stdout', { sessionId, chunk }),
-      onStderr: (chunk) => logger.warn('claude stderr', { sessionId, chunk }),
+      onData: (chunk) => {
+        outputTail = (outputTail + chunk).slice(-4000);
+        terminal?.push(chunk);
+        logger.info('claude output', { sessionId, chunk });
+      },
       onExit: (code) => {
+        exited = true;
         logger.info('claude process exited', { sessionId, code });
+        terminal?.markExited(code);
         this.states.delete(sessionId);
       },
     });
 
-    await waitForHealth(port);
+    terminal = new TerminalSession(child, PTY_COLS, PTY_ROWS);
 
-    const state: ClaudeHandleState = { sessionId, port, process: child, mcpConfigPath };
+    try {
+      await waitForHealth(port, {
+        timeoutMs: this.healthTimeoutMs,
+        hasExited: () => exited,
+        recentOutput: () => outputTail,
+      });
+    } catch (err) {
+      // The pty was never recorded in `states` (that happens below, only on
+      // success), so destroy() cannot reach it — without this kill every
+      // failed spawn orphans a live `claude` process holding the workDir and
+      // its port, and the orphans slow down every subsequent attempt.
+      if (exited) {
+        logger.warn('Channel never came up; Claude process had already exited', { sessionId, port, pid: child.pid });
+      } else {
+        logger.warn('Channel never came up; killing orphaned Claude process', { sessionId, port, pid: child.pid });
+        try {
+          child.kill();
+        } catch (killErr) {
+          logger.error('Failed to kill orphaned Claude process', { sessionId, pid: child.pid, error: String(killErr) });
+        }
+      }
+      throw err;
+    }
+
+    // Note the token is kept here and deliberately NOT put on ClaudeAdapterInfo,
+    // which is serialised into the session record and returned by GET /sessions.
+    const state: ClaudeHandleState = { sessionId, port, process: child, mcpConfigPath, terminal, channelToken };
     this.states.set(sessionId, state);
 
     const info: ClaudeAdapterInfo = { channelPort: port, pid: child.pid, mcpConfigPath };
@@ -104,6 +187,27 @@ export class ClaudeAdapter implements SessionAdapter {
     if (!state) return;
     state.process.kill();
     this.states.delete(handle.sessionId);
+  }
+
+  /** The pty is real and already running, so a terminal is just another
+   * consumer of it. Absent for adapters that aren't pty-backed — the route
+   * turns that into a 501. */
+  attachTerminal(handle: AdapterHandle, listener: TerminalListener): TerminalAttachment {
+    const state = this.states.get(handle.sessionId);
+    if (!state) throw new Error(`No live Claude session ${handle.sessionId}`);
+    return state.terminal.attach(listener);
+  }
+
+  /** Whether a presented credential is this session's channel token.
+   *
+   * The /internal reply route is not covered by the operator auth token — the
+   * channel subprocess is spawned by Claude Code and can only be configured
+   * through the env in its .mcp.json — so this is what keeps that route from
+   * being an unauthenticated hole once auth is on. */
+  verifyChannelToken(sessionId: string, presented: string | undefined): boolean {
+    const state = this.states.get(sessionId);
+    if (!state || !presented) return false;
+    return secretsMatch(presented, state.channelToken);
   }
 
   /** Invoked by the router's internal HTTP route when a channel subprocess's
