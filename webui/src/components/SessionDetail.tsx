@@ -1,0 +1,397 @@
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Check, Copy, Send, Terminal, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  deleteSession as apiDeleteSession,
+  getSession,
+  getSessionEvents,
+  sendWebhook,
+} from "@/api";
+import type { SessionRecord } from "@/api";
+import {
+  EventTimeline,
+  mergeTimeline,
+  type TimelineItem,
+} from "@/components/EventTimeline";
+import { SignalPath } from "@/components/SignalPath";
+import { StatusDot } from "@/components/StatusDot";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { basename, formatAbsolute } from "@/lib/paths";
+import { usePoll } from "@/usePoll";
+
+const POLL_MS = 3000;
+
+// xterm and its addon are ~340 kB — more than the rest of the app combined,
+// for a tab most sessions never open. Split it out so it is fetched only when
+// someone actually opens a terminal.
+const SessionTerminal = lazy(() =>
+  import("@/components/SessionTerminal").then((m) => ({ default: m.SessionTerminal })),
+);
+
+function pidOf(record: SessionRecord): number | undefined {
+  const info = record.adapterInfo as { pid?: number };
+  return info && typeof info.pid === "number" ? info.pid : undefined;
+}
+
+function MetaRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex gap-3 py-1.5 text-xs">
+      <span className="w-24 shrink-0 text-muted-foreground">{label}</span>
+      <span className="min-w-0 flex-1 break-words">{children}</span>
+    </div>
+  );
+}
+
+export function SessionDetail({
+  sessionId,
+  onDeleted,
+}: {
+  sessionId: string;
+  onDeleted: () => void;
+}) {
+  const [record, setRecord] = useState<SessionRecord | null>(null);
+  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Composer state lives in React, not the DOM. That is the entire reason the
+  // legacy focus/IME workaround is gone: a poll tick re-renders with new data
+  // but never unmounts the input, so value, focus, selection and composition
+  // all survive. test/unit/webui/sessionDetail.test.tsx pins this.
+  const [content, setContent] = useState("");
+  const [sending, setSending] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [tab, setTab] = useState("overview");
+
+  // App renders this with key={sessionId}, so switching sessions remounts the
+  // pane — which discards composer state and makes in-flight responses
+  // harmless without any cancellation bookkeeping.
+  const load = useCallback(() => {
+    Promise.all([getSession(sessionId), getSessionEvents(sessionId)]).then(
+      ([rec, events]) => {
+        setRecord(rec);
+        setLoadError(null);
+        setTimeline(mergeTimeline(events.events, events.replies));
+      },
+      (err: Error) => setLoadError(err.message),
+    );
+  }, [sessionId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+  usePoll(load, POLL_MS);
+
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(id);
+  }, [copied]);
+
+  if (loadError) {
+    return (
+      <div className="p-6">
+        <p className="font-sans text-sm text-signal-error">
+          Couldn&rsquo;t load this session. {loadError}
+        </p>
+      </div>
+    );
+  }
+
+  if (!record) {
+    return (
+      <div className="space-y-3 p-6">
+        <Skeleton className="h-7 w-64" />
+        <Skeleton className="h-4 w-96" />
+        <Skeleton className="h-12 w-full" />
+      </div>
+    );
+  }
+
+  const webhookUrl = `${window.location.origin}/webhooks/${record.id}`;
+  const isRunning = record.status === "running";
+  const pid = pidOf(record);
+  // Terminal access is an optional adapter capability (the server answers 501
+  // for adapters without a pty), and a stopped session has no process to
+  // attach to. Mirror both here rather than offering a tab that can only fail.
+  const hasTerminal = record.agentType === "claude" && isRunning;
+
+  async function copyEndpoint() {
+    try {
+      await navigator.clipboard.writeText(webhookUrl);
+      setCopied(true);
+      toast.success("Endpoint copied");
+    } catch {
+      // Clipboard API is unavailable outside secure contexts — select the
+      // field so the user can still copy it by hand.
+      document.querySelector<HTMLInputElement>("#endpoint")?.select();
+      toast.info("Press Ctrl/Cmd+C to copy the selected endpoint");
+    }
+  }
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = content.trim();
+    if (!trimmed || sending) return;
+    setSending(true);
+    try {
+      await sendWebhook(sessionId, trimmed);
+      setContent("");
+      load();
+      toast.success("Event sent");
+    } catch (err) {
+      toast.error(`Event not sent. ${(err as Error).message}`);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function confirmDelete() {
+    try {
+      await apiDeleteSession(sessionId);
+      setConfirmOpen(false);
+      toast.success("Session removed");
+      onDeleted();
+    } catch (err) {
+      setConfirmOpen(false);
+      toast.error(`Session not removed. ${(err as Error).message}`);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl p-4 sm:p-6">
+      <header className="mb-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-medium tracking-tight">
+              {basename(record.workDir)}
+            </h1>
+            <p className="mt-0.5 break-all text-xs text-muted-foreground">
+              {record.workDir}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <StatusDot status={record.status} showLabel />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 text-muted-foreground hover:text-destructive"
+              onClick={() => setConfirmOpen(true)}
+              aria-label="Remove session"
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <SignalPath record={record} onCopyEndpoint={copyEndpoint} />
+
+      {record.status === "starting" && (
+        <p className="mt-3 rounded-md border border-border bg-card px-3 py-2 font-sans text-xs text-muted-foreground">
+          Starting the agent. This usually takes a few seconds — the status will
+          change to Running, or the failure will appear here.
+        </p>
+      )}
+
+      {record.lastError && (
+        <div className="mt-3 rounded-md border border-signal-error/40 bg-card p-3">
+          <div className="label-eyebrow mb-1.5 text-signal-error">
+            {record.status === "error" ? "Failed to start" : "Last error"}
+          </div>
+          {/* Selectable and wrapping on purpose: this carries CLI output people
+              need to copy into an issue. */}
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">
+            {record.lastError}
+          </pre>
+        </div>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab} className="mt-5">
+        {/* At 320px the three tabs are ~2px wider than the viewport and the
+            Terminal tab gets clipped. Let the strip scroll inside its own
+            container rather than clip or force the page sideways. */}
+        <div className="no-scrollbar -mx-1 overflow-x-auto overflow-y-hidden px-1">
+          <TabsList>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="activity">
+              Activity{timeline.length > 0 ? ` (${timeline.length})` : ""}
+            </TabsTrigger>
+            {/* Disabled rather than hidden when the agent has no pty, so the
+              pane keeps the same shape across adapters. */}
+            <TabsTrigger
+              value="terminal"
+              disabled={!hasTerminal}
+              title={
+                hasTerminal
+                  ? "Live view of the agent's terminal"
+                  : `The ${record.agentType} adapter has no terminal`
+              }
+            >
+              <Terminal className="mr-1.5 size-3.5" />
+              Terminal
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="overview" className="mt-4 space-y-6">
+          <section>
+            <h2 className="label-eyebrow mb-2">Endpoint</h2>
+            <div className="flex gap-2">
+              <Input
+                id="endpoint"
+                readOnly
+                value={webhookUrl}
+                className="h-8 text-xs"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 gap-1.5"
+                onClick={copyEndpoint}
+              >
+                {copied ? (
+                  <Check className="size-3.5" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </div>
+            {!isRunning && (
+              <p className="mt-1.5 font-sans text-xs text-muted-foreground">
+                Session must be running to receive events.
+              </p>
+            )}
+
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                Show curl example
+              </summary>
+              <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-card p-3 text-xs leading-relaxed">
+                {`curl -X POST ${webhookUrl} \\
+  -H 'content-type: application/json' \\
+  -d '{"content":"...","callback_url":"https://..."}'`}
+              </pre>
+            </details>
+          </section>
+
+          <section>
+            <h2 className="label-eyebrow mb-2">Send a test event</h2>
+            <form className="flex gap-2" onSubmit={onSubmit}>
+              <Input
+                name="content"
+                placeholder="Event content..."
+                disabled={!isRunning}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                className="h-8 shrink-0 gap-1.5"
+                disabled={!isRunning || sending}
+              >
+                <Send className="size-3.5" />
+                {sending ? "Sending" : "Send"}
+              </Button>
+            </form>
+          </section>
+
+          <section>
+            <h2 className="label-eyebrow mb-1">Details</h2>
+            <div className="divide-y divide-border">
+              <MetaRow label="Session id">
+                <code className="text-xs">{record.id}</code>
+              </MetaRow>
+              <MetaRow label="Agent">{record.agentType}</MetaRow>
+              <MetaRow label="Status">{record.status}</MetaRow>
+              {pid !== undefined && <MetaRow label="PID">{pid}</MetaRow>}
+              {/* Readable local time, with the exact ISO value one hover away —
+                  a raw timestamp is precise but nobody parses it at a glance. */}
+              <MetaRow label="Created">
+                <span title={record.createdAt}>
+                  {formatAbsolute(record.createdAt)}
+                </span>
+              </MetaRow>
+              <MetaRow label="Updated">
+                <span title={record.updatedAt}>
+                  {formatAbsolute(record.updatedAt)}
+                </span>
+              </MetaRow>
+              {Object.keys(record.metadata ?? {}).length > 0 && (
+                <MetaRow label="Metadata">
+                  <span className="text-muted-foreground">
+                    {JSON.stringify(record.metadata)}
+                  </span>
+                </MetaRow>
+              )}
+            </div>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="activity" className="mt-4">
+          <EventTimeline items={timeline} />
+        </TabsContent>
+
+        <TabsContent value="terminal" className="mt-4">
+          {/* Mounted only while the tab is active, so switching away closes
+              the socket and detaches server-side. Detaching never stops the
+              agent. */}
+          {tab === "terminal" && (
+            <Suspense
+              fallback={<Skeleton className="h-[60vh] min-h-64 w-full" />}
+            >
+              <SessionTerminal sessionId={sessionId} />
+            </Suspense>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this session?</AlertDialogTitle>
+            <AlertDialogDescription className="font-sans">
+              This kills the {record.agentType} process running in{" "}
+              <span className="font-mono">{basename(record.workDir)}</span> and
+              deletes its event history. The working directory itself is not
+              touched.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react';
+import { FolderOpen, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { createSession } from '@/api';
+import type { AgentType, SessionRecord } from '@/api';
+import { BrowseDialog } from '@/components/BrowseDialog';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+
+function parseMetadata(text: string): Record<string, string> {
+  const metadata: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.indexOf('=');
+    if (idx === -1) continue;
+    metadata[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1).trim();
+  }
+  return metadata;
+}
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (record: SessionRecord) => void;
+}
+
+export function NewSessionDialog({ open, onClose, onCreated }: Props) {
+  const [agentType, setAgentType] = useState<AgentType>('claude');
+  const [workDir, setWorkDir] = useState('');
+  const [metadata, setMetadata] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [browseOpen, setBrowseOpen] = useState(false);
+
+  // Creating a session spawns a real pty-backed CLI process, so POST /sessions
+  // can take several seconds. Without feedback the dialog looks frozen and it's
+  // easy to hammer Create and spawn duplicates — so lock the whole flow while
+  // one is in flight.
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setAgentType('claude');
+    setWorkDir('');
+    setMetadata('');
+    setError(null);
+  }, [open]);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (creating) return;
+    if (!workDir.trim()) {
+      setError('Pick a working directory first.');
+      return;
+    }
+    setError(null);
+    setCreating(true);
+    try {
+      // POST /sessions returns as soon as the record exists, in `starting`.
+      // Only synchronous rejections (validation, unimplemented adapter) land in
+      // the catch below; a failure to actually spawn the agent arrives later as
+      // status `error` + lastError on the session itself, shown in the detail
+      // pane — so the dialog never has to sit open waiting on a spawn.
+      const record = await createSession({
+        agentType,
+        workDir: workDir.trim(),
+        metadata: parseMetadata(metadata),
+      });
+      toast.success('Session starting');
+      onCreated(record);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      // Always re-enable, including on the success path — the dialog is reused
+      // for the next create and would otherwise open fully disabled.
+      setCreating(false);
+    }
+  }
+
+  return (
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          // Escape/outside-click must not close mid-spawn: the process is
+          // already starting and there is no cancel endpoint.
+          if (!next && !creating) onClose();
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>New session</DialogTitle>
+            <DialogDescription className="font-sans">
+              Starts an agent CLI in a folder and gives you an endpoint to push events to.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={onSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="agentType">Agent</Label>
+              <select
+                id="agentType"
+                required
+                disabled={creating}
+                value={agentType}
+                onChange={(e) => setAgentType(e.target.value as AgentType)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+              >
+                <option value="claude">claude</option>
+                <option value="codex">codex — not implemented yet</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="workDir">Working directory</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="workDir"
+                  name="workDir"
+                  placeholder="C:\path\to\project"
+                  required
+                  disabled={creating}
+                  value={workDir}
+                  onChange={(e) => setWorkDir(e.target.value)}
+                  className="text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0 gap-1.5"
+                  disabled={creating}
+                  onClick={() => setBrowseOpen(true)}
+                >
+                  <FolderOpen className="size-3.5" />
+                  Browse
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="metadata">
+                Metadata{' '}
+                <span className="font-sans font-normal text-muted-foreground">
+                  — one key=value per line, optional
+                </span>
+              </Label>
+              <Textarea
+                id="metadata"
+                name="metadata"
+                rows={3}
+                placeholder={'owner=anish\nenv=dev'}
+                disabled={creating}
+                value={metadata}
+                onChange={(e) => setMetadata(e.target.value)}
+                className="text-xs"
+              />
+            </div>
+
+            {error && <p className="font-sans text-xs text-signal-error">{error}</p>}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={creating} onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creating} className="gap-1.5">
+                {creating && <Loader2 className="size-3.5 animate-spin" />}
+                {creating ? 'Creating' : 'Create'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <BrowseDialog
+        open={browseOpen}
+        initialPath={workDir}
+        onCancel={() => setBrowseOpen(false)}
+        onChoose={(path) => {
+          setWorkDir(path);
+          setBrowseOpen(false);
+        }}
+      />
+    </>
+  );
+}

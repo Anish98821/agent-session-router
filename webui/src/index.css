@@ -1,0 +1,176 @@
+/* Fonts are bundled, never fetched from a CDN — this is a localhost tool that
+   has to work with no network. Latin subsets only, and only the weights the
+   design actually uses (measured: 92 kB total woff2, latin only). */
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+@import '@fontsource/ibm-plex-mono/latin-600.css';
+/* Static latin-only, NOT the variable build: @fontsource-variable ships a
+   single wght.css covering every subset, which dragged 85 kB of Cyrillic into
+   the bundle. Browsers wouldn't download it (unicode-range keeps it lazy) but
+   it still shipped in the npm tarball. Sans is only the prose voice here, so
+   two static weights are plenty. */
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/* ─────────────────────────────────────────────────────────────────────────
+   THE ONE RULE
+   Saturated color means exactly one thing in this interface: session state.
+   Chrome, buttons, borders and text are greyscale; primary actions are
+   near-white on dark (and near-black on light), never a brand hue.
+   If you are about to add a colored button, don't — you will quietly break
+   the system that makes status readable at a glance.
+   ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* Light theme — a genuine second theme, not an inverted afterthought. */
+  --background: #fbfcfd;
+  --foreground: #0f141a;
+  --card: #ffffff;
+  --card-foreground: #0f141a;
+  --popover: #ffffff;
+  --popover-foreground: #0f141a;
+  /* Primary is monochrome by design. */
+  --primary: #0f141a;
+  --primary-foreground: #fbfcfd;
+  --secondary: #f1f4f8;
+  --secondary-foreground: #0f141a;
+  --muted: #f1f4f8;
+  --muted-foreground: #5c6675;
+  --accent: #eef2f7;
+  --accent-foreground: #0f141a;
+  --destructive: #be123c;
+  --destructive-foreground: #ffffff;
+  --border: #e3e8ef;
+  --input: #e3e8ef;
+  --ring: #0f141a;
+
+  /* Signal — the only saturated color in the interface, one per
+     SessionStatus. Light-mode values are darkened deliberately: the dark
+     teal/amber fail contrast on white, which matters more here than usual
+     because status is carried by color. */
+  --signal-running: #0d9488;
+  --signal-starting: #b45309;
+  --signal-error: #e11d48;
+  --signal-stopped: #64748b;
+
+  --radius: 0.375rem;
+}
+
+.dark {
+  /* Dark is the default: this sits beside a terminal. Blue-black rather than
+     neutral black, so the greyscale chrome reads as chassis, not void. */
+  --background: #0a0c10;
+  --foreground: #e8ecf2;
+  --card: #13171f;
+  --card-foreground: #e8ecf2;
+  --popover: #13171f;
+  --popover-foreground: #e8ecf2;
+  --primary: #f5f7fa;
+  --primary-foreground: #0a0c10;
+  --secondary: #1a1f29;
+  --secondary-foreground: #e8ecf2;
+  --muted: #1a1f29;
+  --muted-foreground: #8b94a5;
+  --accent: #1f2630;
+  --accent-foreground: #e8ecf2;
+  --destructive: #fb7185;
+  --destructive-foreground: #0a0c10;
+  --border: #212936;
+  --input: #212936;
+  --ring: #8b94a5;
+
+  --signal-running: #5eead4;
+  --signal-starting: #f5b944;
+  --signal-error: #fb7185;
+  --signal-stopped: #5a6675;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Usable as text-signal-running, bg-signal-error, etc. */
+  --color-signal-running: var(--signal-running);
+  --color-signal-starting: var(--signal-starting);
+  --color-signal-error: var(--signal-error);
+  --color-signal-stopped: var(--signal-stopped);
+
+  /* Two voices. Mono is the interface's DEFAULT — ids, ports, paths, pids,
+     timestamps, status, buttons, labels. Sans is reserved for prose: help
+     text, empty states, descriptions. */
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    /* The instrument voice is the default; prose opts in with font-sans. */
+    font-family: var(--font-mono);
+    font-feature-settings: 'tnum' 1; /* numbers align in tables and timestamps */
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Never remove focus rings — replace them. The rail, palette and picker are
+     all keyboard-driven. */
+  :focus-visible {
+    @apply outline-ring outline-2 outline-offset-2;
+  }
+
+  /* The signal indicators pulse; anyone who opted out of motion gets a static
+     dot instead. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility label-eyebrow {
+  /* Uppercase micro-label used for section headings across the instrument. */
+  @apply font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
+}
+
+@utility no-scrollbar {
+  /* For strips that must stay swipeable on touch (the detail tabs at 320px)
+     without a scrollbar eating vertical space or showing a stray track. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
