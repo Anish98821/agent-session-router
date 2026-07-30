@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { Check, Copy, Send, Terminal, Trash2 } from "lucide-react";
+import { Check, Copy, RotateCcw, Send, Terminal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteSession as apiDeleteSession,
   getSession,
   getSessionEvents,
+  resumeSession,
   sendWebhook,
 } from "@/api";
 import type { SessionRecord } from "@/api";
@@ -29,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { basename, formatAbsolute } from "@/lib/paths";
+import { basename, formatAbsolute, samePath } from "@/lib/paths";
 import { usePoll } from "@/usePoll";
 
 const POLL_MS = 3000;
@@ -80,6 +81,7 @@ export function SessionDetail({
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [tab, setTab] = useState("overview");
 
   // App renders this with key={sessionId}, so switching sessions remounts the
@@ -165,6 +167,20 @@ export function SessionDetail({
     }
   }
 
+  async function onResume() {
+    if (resuming) return;
+    setResuming(true);
+    try {
+      await resumeSession(sessionId);
+      load();
+      toast.success("Session resuming");
+    } catch (err) {
+      toast.error(`Session not resumed. ${(err as Error).message}`);
+    } finally {
+      setResuming(false);
+    }
+  }
+
   async function confirmDelete() {
     try {
       await apiDeleteSession(sessionId);
@@ -182,6 +198,13 @@ export function SessionDetail({
       <header className="mb-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
+            {/* Only when the session sits *below* its project root — otherwise
+                this would just repeat the title one line above itself. */}
+            {record.projectRoot && !samePath(record.projectRoot, record.workDir) && (
+              <div className="label-eyebrow mb-0.5 truncate" title={record.projectRoot}>
+                {basename(record.projectRoot)}
+              </div>
+            )}
             <h1 className="truncate text-xl font-medium tracking-tight">
               {basename(record.workDir)}
             </h1>
@@ -191,6 +214,22 @@ export function SessionDetail({
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <StatusDot status={record.status} showLabel />
+            {/* Only offered when the server says the agent's conversation is
+                actually still on disk — see SessionRegistry.computeResumable.
+                Greyscale like every other control: saturated colour is
+                reserved for session state. */}
+            {record.resumable && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onResume}
+                disabled={resuming}
+                title="Relaunch this agent with its conversation intact"
+              >
+                <RotateCcw className="mr-1.5 size-3.5" />
+                {resuming ? "Resuming…" : "Resume"}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"

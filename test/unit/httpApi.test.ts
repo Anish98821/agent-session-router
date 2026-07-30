@@ -122,6 +122,47 @@ describe('HTTP API', () => {
     expect(events.body.replies).toHaveLength(1);
   });
 
+  describe('POST /sessions/:id/resume', () => {
+    it('404s for an unknown session', async () => {
+      const res = await request(app).post('/sessions/sess_nope/resume');
+      expect(res.status).toBe(404);
+    });
+
+    it('409s for a session that is already running', async () => {
+      const created = await request(app).post('/sessions').send({ agentType: 'claude', workDir: dataDir });
+      const registry = app.locals.registry;
+      await registry.whenSettled(created.body.id);
+
+      const res = await request(app).post(`/sessions/${created.body.id}/resume`);
+      expect(res.status).toBe(409);
+    });
+
+    // The "adapter has no resume" path (501) is covered in registry.test.ts:
+    // it is unreachable through the API today, because the only adapter
+    // lacking resume is the Codex stub, whose preflight already refuses to
+    // create a session at all.
+
+    it('202s and returns the record in starting for a stopped, resumable session', async () => {
+      const created = await request(app).post('/sessions').send({ agentType: 'claude', workDir: dataDir });
+      const registry = app.locals.registry;
+      await registry.whenSettled(created.body.id);
+
+      // Simulate the post-restart state without restarting the process: the
+      // session is stopped, and the adapter can still find its conversation.
+      const record = registry.get(created.body.id);
+      record.status = 'stopped';
+      (app.locals.adapters.claude as MockAdapter).resumableSessions.add(created.body.id);
+
+      const res = await request(app).post(`/sessions/${created.body.id}/resume`);
+      expect(res.status).toBe(202);
+      expect(res.body.status).toBe('starting');
+      expect(res.body.id).toBe(created.body.id);
+
+      await registry.whenSettled(created.body.id);
+      expect(registry.get(created.body.id).status).toBe('running');
+    });
+  });
+
   it('DELETE removes the session', async () => {
     const created = await request(app).post('/sessions').send({ agentType: 'claude', workDir: dataDir });
     const del = await request(app).delete(`/sessions/${created.body.id}`);

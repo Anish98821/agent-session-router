@@ -19,6 +19,10 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ agentType: '', status: '' });
   const [newSessionOpen, setNewSessionOpen] = useState(false);
+  // Which project a pending "new session" is aimed at. Cleared when the dialog
+  // opens from the generic topbar button, so that one never inherits the
+  // directory of a project you happened to spawn into earlier.
+  const [newSessionDir, setNewSessionDir] = useState<string | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
@@ -56,13 +60,26 @@ export function App() {
     setRailOpen(false);
   }, []);
 
+  const newSessionAnywhere = useCallback(() => {
+    setNewSessionDir(undefined);
+    setNewSessionOpen(true);
+  }, []);
+
+  const newSessionIn = useCallback((projectRoot: string) => {
+    setNewSessionDir(projectRoot);
+    setNewSessionOpen(true);
+    // On a phone the rail is an overlay drawer; leaving it up would cover the
+    // dialog that just opened.
+    setRailOpen(false);
+  }, []);
+
   return (
     <ThemeProvider>
       <AppShell
         authRequired={authRequired}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((v) => !v)}
-        onNewSession={() => setNewSessionOpen(true)}
+        onNewSession={newSessionAnywhere}
         onOpenPalette={() => setPaletteOpen(true)}
         rail={
           <SessionRail
@@ -73,6 +90,7 @@ export function App() {
             filters={filters}
             onFiltersChange={setFilters}
             onSelect={selectSession}
+            onNewSessionIn={newSessionIn}
           />
         }
       >
@@ -103,6 +121,7 @@ export function App() {
 
       <NewSessionDialog
         open={newSessionOpen}
+        defaultWorkDir={newSessionDir}
         onClose={() => setNewSessionOpen(false)}
         onCreated={(record) => {
           setNewSessionOpen(false);
@@ -116,7 +135,8 @@ export function App() {
         onOpenChange={setPaletteOpen}
         sessions={sessions}
         onSelectSession={selectSession}
-        onNewSession={() => setNewSessionOpen(true)}
+        onNewSession={newSessionAnywhere}
+        onNewSessionIn={newSessionIn}
       />
 
       <Toaster />

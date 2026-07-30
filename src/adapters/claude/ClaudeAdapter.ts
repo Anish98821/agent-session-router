@@ -3,9 +3,16 @@ import path from 'node:path';
 import type { IPty } from 'node-pty';
 import { secretsMatch } from '../../lib/auth.js';
 import { config } from '../../config.js';
+import { SessionNotResumableError } from '../../lib/errors.js';
 import { newReplyId } from '../../lib/ids.js';
 import { logger } from '../../lib/logger.js';
-import type { AdapterEvent, ClaudeAdapterInfo, CreateSessionInput, ReplyEvent } from '../../types.js';
+import type {
+  AdapterEvent,
+  ClaudeAdapterInfo,
+  CreateSessionInput,
+  ReplyEvent,
+  SessionRecord,
+} from '../../types.js';
 import type {
   AdapterHandle,
   SessionAdapter,
@@ -16,6 +23,14 @@ import { allocatePort } from './portAllocator.js';
 import { writeMcpConfig } from './mcpConfig.js';
 import { PTY_COLS, PTY_ROWS, spawnClaudeSession } from './processManager.js';
 import { TerminalSession } from './terminalSession.js';
+import { hasTranscript } from './transcripts.js';
+
+interface LaunchOptions {
+  sessionId: string;
+  workDir: string;
+  claudeSessionId: string;
+  resume?: boolean;
+}
 
 interface ClaudeHandleState {
   sessionId: string;
@@ -89,12 +104,54 @@ export class ClaudeAdapter implements SessionAdapter {
   ) {}
 
   async create(input: CreateSessionInput, sessionId: string): Promise<AdapterHandle> {
+    // Claude Code will happily pick its own conversation id, but then the only
+    // way to learn it is to scrape the TUI. Choosing it here is what lets a
+    // later `--resume` name this exact conversation.
+    return this.launch({ sessionId, workDir: input.workDir, claudeSessionId: crypto.randomUUID() });
+  }
+
+  /** Relaunch a session from a previous router process with its conversation
+   * intact. The pty, port and channel token are all new — only the agent's
+   * conversation carries over. */
+  async resume(record: SessionRecord): Promise<AdapterHandle> {
+    const claudeSessionId = (record.adapterInfo as ClaudeAdapterInfo).claudeSessionId;
+    if (!claudeSessionId) {
+      throw new SessionNotResumableError(
+        record.id,
+        'no Claude conversation id was recorded (the session predates resume support)',
+      );
+    }
+    if (!hasTranscript(record.workDir, claudeSessionId)) {
+      throw new SessionNotResumableError(
+        record.id,
+        `no Claude transcript found for conversation ${claudeSessionId} — it may have been deleted`,
+      );
+    }
+    return this.launch({ sessionId: record.id, workDir: record.workDir, claudeSessionId, resume: true });
+  }
+
+  canResume(record: SessionRecord): boolean {
+    const claudeSessionId = (record.adapterInfo as ClaudeAdapterInfo).claudeSessionId;
+    return Boolean(claudeSessionId) && hasTranscript(record.workDir, claudeSessionId!);
+  }
+
+  /** Shared spawn path for create and resume. Kept as one function so the two
+   * cannot drift: a resumed session must get the same channel wiring, health
+   * gate and orphan-kill behaviour as a fresh one. */
+  private async launch(options: LaunchOptions): Promise<AdapterHandle> {
+    const { sessionId, workDir, claudeSessionId } = options;
     const port = await allocatePort();
     const sessionDir = path.join(this.dataDir, 'sessions', sessionId);
     // Session-scoped, so one session's channel cannot post replies as another,
     // and so the /internal route stays closed even when callbackBaseUrl is a
     // public URL (which --host / --callback-base-url both make possible).
+    //
+    // Re-minted on every launch rather than reused across a resume: the old
+    // token was handed to a process that is gone, and a resumed session should
+    // not inherit a credential whose exposure history we can't reason about.
     const channelToken = crypto.randomBytes(32).toString('hex');
+    // Rewritten every launch too — the port is freshly allocated, so the
+    // config from the previous run points the channel at the wrong place.
     const { path: mcpConfigPath } = writeMcpConfig(sessionDir, {
       sessionId,
       channelPort: port,
@@ -111,8 +168,10 @@ export class ClaudeAdapter implements SessionAdapter {
     let terminal: TerminalSession | undefined;
 
     const child = spawnClaudeSession({
-      workDir: input.workDir,
+      workDir,
       mcpConfigPath,
+      claudeSessionId,
+      resume: options.resume,
       onData: (chunk) => {
         outputTail = (outputTail + chunk).slice(-4000);
         terminal?.push(chunk);
@@ -157,7 +216,7 @@ export class ClaudeAdapter implements SessionAdapter {
     const state: ClaudeHandleState = { sessionId, port, process: child, mcpConfigPath, terminal, channelToken };
     this.states.set(sessionId, state);
 
-    const info: ClaudeAdapterInfo = { channelPort: port, pid: child.pid, mcpConfigPath };
+    const info: ClaudeAdapterInfo = { channelPort: port, pid: child.pid, mcpConfigPath, claudeSessionId };
     return { sessionId, info };
   }
 

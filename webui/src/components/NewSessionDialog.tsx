@@ -33,9 +33,13 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onCreated: (record: SessionRecord) => void;
+  /** Prefilled working directory, set when the dialog is opened from a
+   * project's "+" so spawning into a project you are already looking at costs
+   * one click instead of a trip through the folder picker. */
+  defaultWorkDir?: string;
 }
 
-export function NewSessionDialog({ open, onClose, onCreated }: Props) {
+export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: Props) {
   const [agentType, setAgentType] = useState<AgentType>('claude');
   const [workDir, setWorkDir] = useState('');
   const [metadata, setMetadata] = useState('');
@@ -48,13 +52,16 @@ export function NewSessionDialog({ open, onClose, onCreated }: Props) {
   // one is in flight.
   const [creating, setCreating] = useState(false);
 
+  // Reset on open, so a previous attempt never leaks into the next one. The
+  // prefill is part of that reset rather than a separate effect: opening the
+  // dialog from a project must not inherit the last dialog's directory.
   useEffect(() => {
     if (!open) return;
     setAgentType('claude');
-    setWorkDir('');
+    setWorkDir(defaultWorkDir ?? '');
     setMetadata('');
     setError(null);
-  }, [open]);
+  }, [open, defaultWorkDir]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();

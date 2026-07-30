@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Copy, Moon, Plus, Sun } from 'lucide-react';
+import { Copy, FolderGit2, Moon, Plus, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import type { SessionRecord } from '@/api';
 import {
@@ -10,6 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
+import { groupByProject, sessionLabel } from '@/lib/grouping';
 import { basename } from '@/lib/paths';
 import { statusMeta } from '@/lib/status';
 import { useTheme } from '@/lib/theme';
@@ -25,14 +26,17 @@ export function CommandPalette({
   sessions,
   onSelectSession,
   onNewSession,
+  onNewSessionIn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sessions: SessionRecord[];
   onSelectSession: (id: string) => void;
   onNewSession: () => void;
+  onNewSessionIn: (projectRoot: string) => void;
 }) {
   const { theme, toggle } = useTheme();
+  const projects = groupByProject(sessions);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -52,28 +56,70 @@ export function CommandPalette({
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Jump to a session, or run a command…" />
+      <CommandInput placeholder="Jump to a project or session, or run a command…" />
       <CommandList>
         <CommandEmpty className="font-sans">Nothing matches that.</CommandEmpty>
 
-        <CommandGroup heading="Sessions">
-          {sessions.map((s) => (
+        {/* Projects first: jumping to a project is the coarsest, fastest
+            move, and on a phone it saves opening the rail drawer at all. */}
+        <CommandGroup heading="Projects">
+          {projects.map((p) => (
             <CommandItem
-              key={s.id}
-              // Searchable by folder name, full path and id — whichever the
-              // user happens to remember.
-              value={`${basename(s.workDir)} ${s.workDir} ${s.id}`}
-              onSelect={() => run(() => onSelectSession(s.id))}
+              key={p.root}
+              value={`${p.name} ${p.root}`}
+              onSelect={() => run(() => onSelectSession(p.sessions[0].id))}
             >
-              <span className={statusMeta(s.status).text}>●</span>
-              <span className="flex-1 truncate">{basename(s.workDir)}</span>
-              <span className="text-xs text-muted-foreground">{statusMeta(s.status).label}</span>
+              <FolderGit2 />
+              <span className="flex-1 truncate">{p.name}</span>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {p.runningCount > 0 ? `${p.runningCount}/${p.sessions.length}` : p.sessions.length}
+              </span>
+            </CommandItem>
+          ))}
+        </CommandGroup>
+
+        <CommandGroup heading="Sessions">
+          {sessions.map((s) => {
+            const project = basename(s.projectRoot || s.workDir);
+            return (
+              <CommandItem
+                key={s.id}
+                // Searchable by folder name, project, full path and id —
+                // whichever the user happens to remember.
+                value={`${basename(s.workDir)} ${project} ${s.workDir} ${s.id}`}
+                onSelect={() => run(() => onSelectSession(s.id))}
+              >
+                <span className={statusMeta(s.status).text}>●</span>
+                {/* Same rule as the rail: the folder name alone repeats the
+                    project for every session rooted at it, leaving rows
+                    indistinguishable. */}
+                <span className="flex-1 truncate">{sessionLabel(s)}</span>
+                <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                  {project}
+                </span>
+                <span className="text-xs text-muted-foreground">{statusMeta(s.status).label}</span>
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+
+        {/* Spawning into a named project, without going via the rail — the
+            same affordance as each group's "+", reachable from the keyboard. */}
+        <CommandGroup heading="New session in…">
+          {projects.map((p) => (
+            <CommandItem
+              key={p.root}
+              value={`new session in ${p.name} ${p.root}`}
+              onSelect={() => run(() => onNewSessionIn(p.root))}
+            >
+              <Plus />
+              <span className="flex-1 truncate">{p.name}</span>
             </CommandItem>
           ))}
         </CommandGroup>
 
         <CommandGroup heading="Actions">
-          <CommandItem value="new session create" onSelect={() => run(onNewSession)}>
+          <CommandItem value="new session create elsewhere" onSelect={() => run(onNewSession)}>
             <Plus />
             New session
           </CommandItem>

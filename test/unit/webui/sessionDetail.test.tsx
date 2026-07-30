@@ -210,3 +210,46 @@ describe('SessionDetail delete flow', () => {
     expect(deleted).toBe(true);
   }, 15000);
 });
+
+describe('SessionDetail resume action', () => {
+  const STOPPED: SessionRecord = {
+    ...RUNNING,
+    status: 'stopped',
+    lastError: 'Router restarted; the agent process did not survive.',
+  };
+
+  it('offers no Resume button when the server did not mark the session resumable', async () => {
+    // The transcript may be gone. A button that can only 409 is worse than
+    // no button, so the offer follows the server's judgement, not the status.
+    vi.stubGlobal('fetch', stubFetch(STOPPED));
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+
+    await screen.findByText(/Router restarted/);
+    expect(screen.queryByRole('button', { name: /Resume/ })).toBeNull();
+  });
+
+  it('posts to the resume endpoint when the session is resumable', async () => {
+    const posted: string[] = [];
+    const base = stubFetch({ ...STOPPED, resumable: true });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          posted.push(String(input));
+          return new Response(JSON.stringify({ ...STOPPED, status: 'starting' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return base(input);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+
+    await user.click(await screen.findByRole('button', { name: /Resume/ }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toContain('/sessions/sess_test/resume');
+  }, 15000);
+});

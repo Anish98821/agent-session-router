@@ -118,6 +118,68 @@ Claude Code permission prompts. Deliberately not using
 `--dangerously-skip-permissions`, since webhook content is externally
 triggered/untrusted input.
 
+### Resume across a router restart — and why it isn't "reattach"
+
+`POST /sessions/:id/resume`. Every restored `running` session is still marked
+`stopped` on boot; what changed is that it can be **relaunched**.
+
+**Reattach is not possible and the wording matters.** The router owns the pty
+master, so when it exits the agent is torn down with it — the record is dead by
+construction, not merely disconnected. Real reattach would mean the agent
+outliving the router (a detached supervisor or tmux holding the pty, with the
+channel port and token rediscoverable afterwards). That is a different
+architecture, not a flag. What we do instead is spawn a *new* process that
+continues the same conversation.
+
+Mechanism: `ClaudeAdapter.create` mints the Claude conversation id itself
+(`crypto.randomUUID()`) and passes `--session-id`, so it lands on
+`ClaudeAdapterInfo.claudeSessionId` and survives into the snapshot. Resume
+spawns `--resume <that uuid>`. Deliberately **not** on the secret side of the
+split like `channelToken`: it only names a transcript on this machine.
+
+Things that will bite if changed:
+
+- **`--resume` must always carry an explicit uuid.** A bare `--resume` opens
+  the interactive session picker and waits — from the router's side that is
+  indistinguishable from the trust-prompt hang, i.e. the channel never binds
+  and the health check burns its whole timeout. `buildClaudeArgs` is a separate
+  exported function precisely so `claudeSpawnConfig.test.ts` can pin this
+  without spawning anything.
+- **`CLAUDE_CODE_CHILD_SESSION` is deleted from the spawned env**
+  (`buildClaudeEnv`). Claude Code sets that marker in processes it spawns, and
+  a session that inherits it runs with **transcript saving off** ("⚠ Transcript
+  saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). Since the
+  router is routinely developed *from inside* a Claude Code session, passing
+  `process.env` through unchanged meant every agent it spawned wrote no
+  transcript — and resume would silently have nothing to resume. Verified by
+  spawning with and without the var.
+- **`create` and `resume` share one `launch()`.** A resumed session must get
+  the same channel wiring, health gate and orphan-kill behaviour. The port,
+  channel token and `.mcp.json` are all **re-minted per launch** — reusing the
+  recorded port would point the channel at the wrong place.
+- **`resumable` is recomputed at every boot, never trusted from the snapshot**,
+  via the optional `adapter.canResume`. The transcript can be deleted between
+  runs, and a Resume button that always 409s is worse than no button. It is
+  also false for a session that never received an event: Claude Code writes no
+  transcript file until the conversation has content (verified).
+- **`resume`/`canResume` are OPTIONAL `SessionAdapter` members**, exactly like
+  `attachTerminal`. The core must never assume an agent can be resumed.
+
+Transcript discovery (`adapters/claude/transcripts.ts`) reads
+`~/.claude/projects/<workdir-slug>/<uuid>.jsonl`, where the slug is the cwd with
+every non-alphanumeric character dashed out. That layout is an **undocumented
+implementation detail**, so the lookup falls back to scanning the projects
+directory for the uuid, and every failure degrades to "don't offer resume"
+rather than throwing.
+
+Not carried over, and documented rather than hidden: pid, channel port, channel
+token, terminal scrollback, in-flight work at the moment of the restart, and the
+in-memory `EventStore` history.
+
+**Known gap**: if an agent exits while the router keeps running, nothing moves
+the record off `running`, so resume refuses it until the next restart. Fixing
+that means propagating the adapter's `onExit` into the registry.
+
 ## Security — read before touching auth, `workDir` or `callback_url`
 
 The threat model is not abstract. `POST /sessions` spawns an agent with Bash
@@ -269,9 +331,9 @@ Planned consumers of that channel primitive:
   against runaway spawning).
 - **Remote session management** — deploy/host the router on a domain so
   sessions aren't bound to one machine; start/monitor sessions from a phone.
-  This is a distinct, later hardening phase: real auth, HTTPS, session
-  persistence/reattachment across restarts, secret handling for Claude auth
-  on a remote box, idle-timeout/hibernation for cost control.
+  This is a distinct, later hardening phase: real auth, HTTPS, secret handling
+  for Claude auth on a remote box, idle-timeout/hibernation for cost control.
+  (Session persistence + resume across restarts is now built.)
 
 **Session-management web UI: built (Vite + React SPA).** Source lives in
 `webui/` (`index.html` + `src/`, TypeScript + React); `vite build` emits
@@ -416,6 +478,55 @@ REST API, and it would bloat the npm CLI package that the publish tasks are
 trying to keep small. Vite gives the declarative rendering (and the bundler that
 the planned xterm.js terminal view needs) without a second server.
 
+### Project grouping — built
+
+The rail groups sessions by project instead of listing them flat. A project is
+**derived, never created**: `src/lib/projectRoot.ts` walks up from `workDir`
+looking for a `.git` marker and falls back to the `workDir` itself, so
+`repo/` and `repo/app/` are one project and every session always has one (the
+UI never needs a null case). `SessionRegistry` recomputes `projectRoot` on
+create *and* on every restore, which backfills sessions that predate the
+feature. A project the operator has to create would be a second source of
+truth that drifts from the folders that actually exist — don't add one.
+
+Three things here are load-bearing:
+
+- **The upward walk stops at the allowlist boundary**, not just at the
+  filesystem root. The resolved root is handed back as the prefilled `workDir`
+  for "new session in this project", so a root above `ROUTER_ALLOWED_ROOTS`
+  would prefill a path `POST /sessions` then 403s — the same incoherence the
+  `/fs/browse` roots exist to avoid.
+- **Ordering is by `createdAt`, never `updatedAt`** (`webui/src/lib/grouping.ts`),
+  in both dimensions. `updatedAt` moves on every status change and every event,
+  so ordering by it reshuffles the rail on a 3s poll tick — under the user's
+  cursor. This is the same bug class as the old `innerHTML` rebuilds.
+- **A row must not just repeat its group header.** The first cut rendered
+  `basename(workDir)` per row, so a project's sessions all read identically and
+  the list carried no information — the exact problem grouping was meant to
+  fix. `sessionLabel()` resolves metadata `name` → path relative to the project
+  root → short session id, and the second line carries status-in-words plus
+  age, which is what separates siblings.
+
+Smaller decisions worth not undoing: the group header is **two sibling
+buttons** (toggle + "＋"), because a `<button>` nested inside a `<button>` is
+invalid HTML; the toggle carries an explicit `aria-label` so it announces
+"router project" rather than "router 1/2"; collapsed groups persist in
+`localStorage` (a group that silently unfolds itself feels broken); the header
+is `sticky` so the project stays named while scrolling; and selecting a session
+inside a collapsed group **expands it** — a palette jump must never land on a
+hidden row. Header counts read `running/total`, so a folded project still
+reports whether anything is alive inside it.
+
+Path comparison in the webui goes through `samePath()`, not `===`: a real
+record on this machine had `workDir` `C:/Projects/x` against a server-derived
+`projectRoot` of `C:\Projects\x`. It is display-only — **path security
+comparisons stay on the server** in `lib/workspaceRoots.ts`, where symlinks can
+be resolved.
+
+Verified at 320 and 390px by rendering the app in a same-origin iframe and
+measuring `scrollWidth > innerWidth` (the window itself refused to resize):
+no sideways overflow, group toggle 41px tall, "＋" 36px.
+
 **Working-directory picker**: the New session dialog's workDir field has a
 "Browse…" button opening a second `<dialog>` backed by `GET /fs/browse`
 (`src/routes/filesystem.ts`). Browser APIs can't hand back an absolute
@@ -530,7 +641,10 @@ Backlog, roughly in the order it's likely to get picked up:
    Security section). What remains is deployment: an identity layer at the edge
    (Cloudflare Access over the whole hostname, plus a service token for CI
    webhook senders), HTTPS, secret handling for Claude auth on a remote box,
-   session persistence/reattachment across restarts, and idle hibernation.
+   and idle hibernation. Session *resume* across a restart is built (see
+   "Resume across a router restart" above); what is still missing there is
+   optional auto-resume on boot, which needs a concurrency cap since parallel
+   cold starts are what made channel health timeouts compound.
 
 ## Deferred / open investigation threads
 

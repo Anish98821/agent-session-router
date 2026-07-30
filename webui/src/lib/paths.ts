@@ -8,6 +8,33 @@ export function basename(p: string): string {
   return name || trimmed || p;
 }
 
+/** Whether two paths name the same directory.
+ *
+ * Not `a === b`: the server derives `projectRoot` through `path.resolve`, which
+ * on Windows always yields backslashes, while a `workDir` recorded before that
+ * normalisation existed can still hold forward slashes. The same folder then
+ * compares unequal and a session at its own project root gets rendered as if
+ * it were a subdirectory. Windows paths are also case-insensitive.
+ *
+ * Deliberately a display-layer nicety only — never use this for an access
+ * decision. Path *security* comparisons belong on the server, in
+ * `lib/workspaceRoots.ts`, where they can resolve symlinks. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/** `target` expressed relative to `root`, or '' when they are the same
+ * directory. Display only — see the caveat on samePath. */
+export function relativeFrom(root: string, target: string): string {
+  if (samePath(root, target)) return '';
+  const norm = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '');
+  const r = norm(root);
+  const t = norm(target);
+  if (!t.toLowerCase().startsWith(`${r.toLowerCase()}/`)) return target;
+  return t.slice(r.length + 1);
+}
+
 /** Elide the middle of a long path. The head (drive/root) and the tail (the
  * actual project) both carry meaning; the middle rarely does, so truncating at
  * the end — the CSS default — throws away the useful half. */

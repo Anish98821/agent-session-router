@@ -3,7 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { writeMcpConfig } from '../../src/adapters/claude/mcpConfig.js';
-import { AUTO_DIALOGS, toPlainText } from '../../src/adapters/claude/processManager.js';
+import {
+  AUTO_DIALOGS,
+  buildClaudeArgs,
+  buildClaudeEnv,
+  toPlainText,
+} from '../../src/adapters/claude/processManager.js';
 
 /**
  * Both suites below pin fixes for bugs that made sessions fail depending on
@@ -51,6 +56,60 @@ describe('writeMcpConfig', () => {
       const filePath = arg.startsWith('file://') ? new URL(arg) : arg;
       expect(fs.existsSync(filePath), `missing entrypoint: ${arg}`).toBe(true);
     }
+  });
+});
+
+describe('claude CLI args', () => {
+  const base = { mcpConfigPath: 'C:\\data\\sessions\\sess_1\\.mcp.json', claudeSessionId: 'uuid-1234' };
+
+  it('names the conversation up front on a fresh session', () => {
+    // Without --session-id the CLI picks its own id and the only way to learn
+    // it is to scrape the TUI — which is what makes resume possible at all.
+    const args = buildClaudeArgs(base);
+    expect(args).toContain('--session-id');
+    expect(args[args.indexOf('--session-id') + 1]).toBe('uuid-1234');
+    expect(args).not.toContain('--resume');
+  });
+
+  it('always passes an explicit id to --resume', () => {
+    // A bare `--resume` opens the interactive session picker and waits. From
+    // the router's side that is indistinguishable from the trust-prompt hang:
+    // the channel never binds and the health check burns its full timeout.
+    const args = buildClaudeArgs({ ...base, resume: true });
+    const idx = args.indexOf('--resume');
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(args[idx + 1]).toBe('uuid-1234');
+    expect(args).not.toContain('--session-id');
+  });
+
+  it('keeps the channel wiring identical across create and resume', () => {
+    // A resumed session that lost --mcp-config or the pre-approved reply tool
+    // would come up looking healthy and then deadlock on the first event.
+    const fresh = buildClaudeArgs(base);
+    const resumed = buildClaudeArgs({ ...base, resume: true });
+    for (const args of [fresh, resumed]) {
+      expect(args).toContain('--mcp-config');
+      expect(args[args.indexOf('--mcp-config') + 1]).toBe(base.mcpConfigPath);
+      expect(args).toContain('--allowedTools');
+      expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__router-channel__reply');
+      expect(args).not.toContain('--dangerously-skip-permissions');
+    }
+  });
+});
+
+describe('claude spawn environment', () => {
+  it('drops an inherited CLAUDE_CODE_CHILD_SESSION marker', () => {
+    // Claude Code sets this in the env of processes it spawns, and a session
+    // that inherits it runs with transcript saving OFF. If the router is
+    // started from inside a Claude Code session, every agent it spawns would
+    // silently write no transcript — and resume would have nothing to resume.
+    const env = buildClaudeEnv({ PATH: '/usr/bin', CLAUDE_CODE_CHILD_SESSION: '1' });
+    expect(env.CLAUDE_CODE_CHILD_SESSION).toBeUndefined();
+    expect(env.PATH).toBe('/usr/bin');
+  });
+
+  it('leaves an env with no marker alone', () => {
+    expect(buildClaudeEnv({ PATH: '/usr/bin' }).PATH).toBe('/usr/bin');
   });
 });
 

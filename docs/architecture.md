@@ -266,7 +266,33 @@ makes that fail loudly instead; a stale lock from a crash is reclaimed via a pid
 liveness check. Writes go through a per-pid temp file to avoid a rename race.
 
 Sessions are **not** reattached across a router restart — anything left
-`running` in the snapshot is marked `stopped` on boot.
+`running` in the snapshot is marked `stopped` on boot. The router owns the pty
+master, so the agent process dies with it; there is no live process left to
+reattach to.
+
+They can, however, be **resumed**: `POST /sessions/:id/resume` relaunches the
+agent with its conversation intact, keeping the router's session id, workDir
+and metadata so webhook senders pointed at that id keep working.
+
+```mermaid
+flowchart LR
+    SNAP["sessions.json<br/>status: running"]
+    BOOT["restore() on boot"]
+    STOP["status: stopped<br/>resumable: ?"]
+    ADP["adapter.canResume<br/>transcript on disk?"]
+    RES["POST /sessions/:id/resume"]
+    NEW["claude --resume uuid<br/>new pid, new port, new token"]
+
+    SNAP --> BOOT --> STOP
+    ADP -. recomputed every boot .-> STOP
+    STOP --> RES --> NEW
+```
+
+What carries over is the agent's conversation, not the process: the relaunched
+session gets a new pid, a freshly allocated channel port, a re-minted channel
+token and an empty terminal scrollback. `resumable` is recomputed on every boot
+rather than trusted from the snapshot, because the agent's transcript can be
+deleted between runs.
 
 ---
 

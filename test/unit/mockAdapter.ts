@@ -1,5 +1,11 @@
 import type { AdapterHandle, SessionAdapter } from '../../src/adapters/SessionAdapter.js';
-import type { AdapterEvent, AgentType, CreateSessionInput, ReplyEvent } from '../../src/types.js';
+import type {
+  AdapterEvent,
+  AgentType,
+  CreateSessionInput,
+  ReplyEvent,
+  SessionRecord,
+} from '../../src/types.js';
 
 /** Fast, in-memory stand-in for a real agent adapter — used to exercise the
  * router/registry/routes without spawning any real processes. */
@@ -15,6 +21,13 @@ export class MockAdapter implements SessionAdapter {
   public createError: Error | null = null;
   /** Set to hold create() open, so tests can act while a session is `starting`. */
   public createDelayMs = 0;
+  /** Session ids resume() was called with. */
+  public resumed: string[] = [];
+  /** Whether canResume() reports a record as resumable. A real adapter decides
+   * this by looking at agent-owned state (for Claude, the transcript file). */
+  public resumableSessions = new Set<string>();
+  /** Set to make resume() reject, exercising the failed-relaunch path. */
+  public resumeError: Error | null = null;
 
   async create(_input: CreateSessionInput, sessionId: string): Promise<AdapterHandle> {
     this.created.push(_input.workDir);
@@ -40,6 +53,16 @@ export class MockAdapter implements SessionAdapter {
 
   onReply(handle: AdapterHandle, callback: (reply: ReplyEvent) => void): void {
     this.replyCallbacks.set(handle.sessionId, callback);
+  }
+
+  async resume(record: SessionRecord): Promise<AdapterHandle> {
+    this.resumed.push(record.id);
+    if (this.resumeError) throw this.resumeError;
+    return { sessionId: record.id, info: { channelPort: 0, mcpConfigPath: 'mock' } };
+  }
+
+  canResume(record: SessionRecord): boolean {
+    return this.resumableSessions.has(record.id);
   }
 
   async destroy(handle: AdapterHandle): Promise<void> {

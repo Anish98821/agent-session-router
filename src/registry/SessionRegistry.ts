@@ -1,10 +1,11 @@
 import type { AdapterHandle, SessionAdapter } from '../adapters/SessionAdapter.js';
 import { deliverReply } from '../delivery/callbackClient.js';
 import type { EventStore } from '../delivery/eventStore.js';
-import { SessionNotFoundError } from '../lib/errors.js';
+import { NotImplementedError, SessionNotFoundError, SessionNotResumableError } from '../lib/errors.js';
 import { newSessionId } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
 import { assertAllowedDirectory } from '../lib/workspaceRoots.js';
+import { resolveProjectRoot } from '../lib/projectRoot.js';
 import { config } from '../config.js';
 import type { CreateSessionInput, ReplyEvent, SessionRecord, SessionStatus } from '../types.js';
 import { PersistenceStore } from './persistence.js';
@@ -39,16 +40,38 @@ export class SessionRegistry {
   }
 
   private restore(): void {
+    let resumable = 0;
     for (const record of this.store.load()) {
-      // We never re-attach to orphaned processes in v1 — any record left
-      // "running" from a previous router process is dead by construction.
+      // We never re-attach to an orphaned process — the router owns the pty
+      // master, so any record left "running" by a previous router process is
+      // dead by construction. It may still be *resumable*, which is a
+      // different thing: a new process continuing the same conversation.
       if (record.status === 'running' || record.status === 'starting') {
         record.status = 'stopped';
-        record.lastError = 'Router restarted; session was not reattached.';
+        record.lastError = 'Router restarted; the agent process did not survive.';
       }
+      // Recomputed on every boot rather than trusted from the snapshot: the
+      // agent's transcript can be deleted between runs, and an offer to resume
+      // that always fails is worse than no offer at all.
+      record.resumable = this.computeResumable(record);
+      if (record.resumable) resumable += 1;
+      // Recomputed rather than read from the snapshot: it is a pure function
+      // of workDir, so this also backfills sessions created before grouping
+      // existed, and it follows the current allowlist rather than the one in
+      // force when the session was made.
+      record.projectRoot = resolveProjectRoot(record.workDir, this.allowedRoots);
       this.records.set(record.id, record);
     }
-    logger.info('Session registry restored', { count: this.records.size });
+    logger.info('Session registry restored', { count: this.records.size, resumable });
+  }
+
+  /** Whether the owning adapter thinks this record can be relaunched with its
+   * conversation intact. False for a live session, and for any adapter that
+   * doesn't implement resume at all. */
+  private computeResumable(record: SessionRecord): boolean {
+    if (record.status === 'running' || record.status === 'starting') return false;
+    const adapter = this.adapters[record.agentType];
+    return adapter?.canResume?.(record) ?? false;
   }
 
   private scheduleSave(): void {
@@ -123,25 +146,89 @@ export class SessionRegistry {
       createdAt: now,
       updatedAt: now,
       workDir: input.workDir,
+      projectRoot: resolveProjectRoot(input.workDir, this.allowedRoots),
       metadata: input.metadata ?? {},
       adapterInfo: {},
     };
     this.records.set(id, record);
     this.scheduleSave();
 
-    this.pending.set(
-      id,
-      this.startSession(adapter, input, id).finally(() => {
-        this.pending.delete(id);
-      }),
-    );
+    this.beginStart(id, adapter, () => adapter.create(input, id));
 
     return record;
   }
 
-  private async startSession(adapter: SessionAdapter, input: CreateSessionInput, id: string): Promise<void> {
+  /**
+   * Relaunches a stopped session with its conversation intact.
+   *
+   * Deliberately *not* a reattach: the previous OS process is gone. The record
+   * keeps its id, workDir and metadata — so webhook senders and callbacks
+   * pointed at this session id keep working — but the agent gets a new pid,
+   * port and empty terminal scrollback.
+   *
+   * Mirrors `create`: returns immediately in `starting`, and a failure lands on
+   * the record as `status: 'error'` rather than rejecting, so a slow relaunch
+   * doesn't hold the HTTP response open. Conditions knowable up front throw
+   * synchronously so the caller gets a real status code.
+   */
+  resume(id: string): SessionRecord {
+    const record = this.get(id);
+    if (record.status === 'running' || record.status === 'starting') {
+      throw new SessionNotResumableError(id, `it is already ${record.status}`);
+    }
+
+    const adapter = this.getAdapter(record.agentType);
+    if (!adapter.resume) {
+      throw new NotImplementedError(`The ${record.agentType} adapter does not support resuming sessions`);
+    }
+
+    // Ask the adapter *synchronously* whether this can work at all. Without
+    // this the API answered 202 for a session with no recorded conversation id
+    // — a relaunch that cannot possibly succeed — and the real reason only
+    // appeared on the record seconds later as `status: error`. The caller
+    // deserves the 409 up front.
+    //
+    // `?? true` on purpose, and note it differs from computeResumable's
+    // `?? false`: an adapter that can't tell us should not have its resume
+    // blocked, but nor should the UI advertise one. Offering needs positive
+    // knowledge; refusing needs positive knowledge.
+    if (!(adapter.canResume?.(record) ?? true)) {
+      throw new SessionNotResumableError(
+        id,
+        'the agent has no conversation to resume (it was never started with one, or the transcript is gone)',
+      );
+    }
+
+    // The workDir was validated when the session was created, but the policy
+    // may have narrowed since (ROUTER_ALLOWED_ROOTS changed between runs), and
+    // a resume is a fresh spawn at a caller-influenced path. Re-check rather
+    // than trusting a path that a previous configuration blessed.
+    assertAllowedDirectory(record.workDir, this.allowedRoots);
+
+    this.patch(id, { status: 'starting', lastError: undefined, resumable: false });
+    this.beginStart(id, adapter, () => adapter.resume!(record));
+    return this.get(id);
+  }
+
+  /** Runs a spawn in the background, moving the record to running/error when it
+   * settles. Shared by create and resume so both get the same
+   * deleted-while-starting handling and reply wiring. */
+  private beginStart(id: string, adapter: SessionAdapter, launch: () => Promise<AdapterHandle>): void {
+    this.pending.set(
+      id,
+      this.startSession(adapter, launch, id).finally(() => {
+        this.pending.delete(id);
+      }),
+    );
+  }
+
+  private async startSession(
+    adapter: SessionAdapter,
+    launch: () => Promise<AdapterHandle>,
+    id: string,
+  ): Promise<void> {
     try {
-      const handle = await adapter.create(input, id);
+      const handle = await launch();
 
       // The session may have been deleted while it was still starting. The
       // handle only exists now, so nothing else can clean it up — tear it

@@ -33,6 +33,11 @@ function findClaudeCommand(): string {
 export interface SpawnClaudeOptions {
   workDir: string;
   mcpConfigPath: string;
+  /** Claude Code's own conversation id (a UUID). Always passed explicitly —
+   * see the note on `resume` for why it is never left to the CLI to pick. */
+  claudeSessionId: string;
+  /** Relaunch the existing conversation instead of starting a new one. */
+  resume?: boolean;
   onData?: (chunk: string) => void;
   onExit?: (code: number) => void;
 }
@@ -91,9 +96,21 @@ export function toPlainText(raw: string): string {
 export const PTY_COLS = 120;
 export const PTY_ROWS = 40;
 
-export function spawnClaudeSession(options: SpawnClaudeOptions): pty.IPty {
-  const command = findClaudeCommand();
-  const args = [
+type ClaudeArgOptions = Pick<SpawnClaudeOptions, 'mcpConfigPath' | 'claudeSessionId' | 'resume'>;
+
+/** Builds the CLI args for a session. Exported so tests can assert the two
+ * invariants below without spawning a real process. */
+export function buildClaudeArgs(options: ClaudeArgOptions): string[] {
+  return [
+    // `--resume <uuid>`, NEVER a bare `--resume`: with no id the CLI opens an
+    // interactive session picker and waits, which from the router's side is
+    // indistinguishable from the trust-prompt hang — the channel simply never
+    // binds and the health check burns its full timeout.
+    //
+    // `--session-id <uuid>` on a fresh session is what makes resume possible
+    // at all: it lets us name the conversation up front instead of trying to
+    // scrape an id back out of the TUI later.
+    ...(options.resume ? ['--resume', options.claudeSessionId] : ['--session-id', options.claudeSessionId]),
     '--dangerously-load-development-channels',
     'server:router-channel',
     '--mcp-config',
@@ -105,15 +122,41 @@ export function spawnClaudeSession(options: SpawnClaudeOptions): pty.IPty {
     '--allowedTools',
     'mcp__router-channel__reply',
   ];
+}
 
-  logger.info('Spawning Claude Code session', { command, args, workDir: options.workDir });
+/** Environment for the spawned CLI.
+ *
+ * `CLAUDE_CODE_CHILD_SESSION` is deleted, not passed through. Claude Code sets
+ * that marker in the environment of processes it spawns, and a child session
+ * that inherits it runs with **transcript saving disabled** ("⚠ Transcript
+ * saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). So if the
+ * router itself is ever started from inside a Claude Code session — an
+ * ordinary thing to do while developing it — every agent it spawns would write
+ * no transcript, and `--resume` would have nothing to resume. The failure is
+ * silent: sessions run fine, and only a later resume discovers the gap. */
+export function buildClaudeEnv(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env = { ...base, FORCE_COLOR: '0' } as Record<string, string>;
+  delete env.CLAUDE_CODE_CHILD_SESSION;
+  return env;
+}
+
+export function spawnClaudeSession(options: SpawnClaudeOptions): pty.IPty {
+  const command = findClaudeCommand();
+  const args = buildClaudeArgs(options);
+
+  logger.info('Spawning Claude Code session', {
+    command,
+    args,
+    workDir: options.workDir,
+    resume: options.resume ?? false,
+  });
 
   const term = pty.spawn(command, args, {
     name: 'xterm-color',
     cols: PTY_COLS,
     rows: PTY_ROWS,
     cwd: options.workDir,
-    env: { ...process.env, FORCE_COLOR: '0' } as Record<string, string>,
+    env: buildClaudeEnv(),
   });
 
   let buffer = '';

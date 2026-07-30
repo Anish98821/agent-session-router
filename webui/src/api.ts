@@ -99,6 +99,12 @@ export function createSession(input: {
   });
 }
 
+/** Relaunches a stopped session with its conversation intact. Returns the
+ * record in `starting`; the poll loop picks up the transition to running. */
+export function resumeSession(id: string): Promise<SessionRecord> {
+  return api<SessionRecord>(`/sessions/${encodeURIComponent(id)}/resume`, { method: 'POST' });
+}
+
 export function deleteSession(id: string): Promise<null> {
   return api<null>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

@@ -28,6 +28,21 @@ export function sessionsRouter(registry: SessionRegistry): Router {
     }
   });
 
+  // Relaunches a stopped session with its conversation intact. Like POST
+  // /sessions this returns immediately with the record in `starting` and the
+  // spawn continuing in the background — poll GET /sessions/:id.
+  //
+  // Already covered by the tight POST /sessions rate-limit rule (it matches on
+  // the /sessions prefix + method), which is what we want: this spawns an
+  // agent, so it belongs under the spawn cap and not the general one.
+  router.post('/sessions/:id/resume', (req, res, next) => {
+    try {
+      res.status(202).json(registry.resume(req.params.id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/sessions', (req, res, next) => {
     try {
       const agentType = req.query.agentType as AgentType | undefined;

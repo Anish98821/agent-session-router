@@ -6,6 +6,12 @@ export interface ClaudeAdapterInfo {
   channelPort: number;
   pid?: number;
   mcpConfigPath: string;
+  /** Claude Code's OWN conversation id, which we choose up front and pass as
+   * `--session-id`, rather than the router's session id. It is what makes
+   * `--resume` possible after a router restart, so it must survive into the
+   * snapshot — unlike `channelToken`, which is a secret and stays in adapter
+   * state. Not a credential: it only names a transcript on this machine. */
+  claudeSessionId?: string;
 }
 
 export type AdapterInfo = ClaudeAdapterInfo | Record<string, never>;
@@ -17,9 +23,20 @@ export interface SessionRecord {
   createdAt: string;
   updatedAt: string;
   workDir: string;
+  /** Enclosing project (git repo root, else the workDir itself), used to group
+   * sessions in the UI. Derived from `workDir` and recomputed on every boot —
+   * never edited, so it cannot drift from the folders that exist. Optional
+   * only for records written before grouping existed. */
+  projectRoot?: string;
   metadata: Record<string, string>;
   adapterInfo: AdapterInfo;
   lastError?: string;
+  /** Set on a `stopped` record when the agent can be relaunched with its
+   * conversation intact (see SessionRegistry.resume). Derived at restore time
+   * from the adapter, never persisted as truth — a transcript can be deleted
+   * between runs, and offering a Resume button that 409s is worse than not
+   * offering one. */
+  resumable?: boolean;
 }
 
 export interface CreateSessionInput {

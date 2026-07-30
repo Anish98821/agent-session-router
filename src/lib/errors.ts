@@ -33,6 +33,16 @@ export class SessionNotRunningError extends Error {
   }
 }
 
+/** Resume was asked for on a session that cannot be resumed — already running,
+ * no recorded conversation id, or its transcript is gone. A conflict with the
+ * session's current state rather than a bad request, hence 409. */
+export class SessionNotResumableError extends Error {
+  constructor(sessionId: string, reason: string) {
+    super(`Session ${sessionId} cannot be resumed: ${reason}`);
+    this.name = 'SessionNotResumableError';
+  }
+}
+
 /** Startup failure, not a request failure — thrown from PersistenceStore's
  * constructor before anything is listening, so it deliberately has no entry in
  * statusCodeForError. */
@@ -48,6 +58,7 @@ export function statusCodeForError(err: unknown): number {
   if (err instanceof AccessDeniedError) return 403;
   if (err instanceof SessionNotFoundError) return 404;
   if (err instanceof SessionNotRunningError) return 409;
+  if (err instanceof SessionNotResumableError) return 409;
   if (err instanceof NotImplementedError) return 501;
   return 500;
 }

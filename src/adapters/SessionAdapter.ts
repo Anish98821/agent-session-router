@@ -1,4 +1,11 @@
-import type { AdapterEvent, AdapterInfo, AgentType, CreateSessionInput, ReplyEvent } from '../types.js';
+import type {
+  AdapterEvent,
+  AdapterInfo,
+  AgentType,
+  CreateSessionInput,
+  ReplyEvent,
+  SessionRecord,
+} from '../types.js';
 
 /**
  * A handle an adapter uses internally to track a live session (process refs,
@@ -49,6 +56,28 @@ export interface SessionAdapter {
    * than assuming every session has one.
    */
   attachTerminal?(handle: AdapterHandle, listener: TerminalListener): TerminalAttachment;
+
+  /**
+   * Optional: relaunch a session that a previous router process had running,
+   * with its conversation intact.
+   *
+   * Optional for the same reason as `attachTerminal` — the core must not
+   * assume every agent can do this. An agent with no notion of a persisted
+   * conversation simply doesn't implement it and the route answers 501.
+   *
+   * This is a *resume*, not a reattach: the original OS process is gone (the
+   * router owns the pty master, so the child dies with the router). The new
+   * process gets a new pid, a new channel port and a new channel token, and
+   * an empty terminal scrollback. What survives is the agent's conversation.
+   */
+  resume?(record: SessionRecord): Promise<AdapterHandle>;
+
+  /**
+   * Optional: whether `resume` is likely to succeed for this record — used to
+   * decide whether to *offer* the action. Best-effort by nature (it inspects
+   * state the agent owns), so `resume` must still fail cleanly on its own.
+   */
+  canResume?(record: SessionRecord): boolean;
 }
 
 export interface TerminalListener {

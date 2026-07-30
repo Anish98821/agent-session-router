@@ -103,8 +103,9 @@ Requires:
 ## API
 
 - `POST /sessions` — `{ agentType: 'claude' | 'codex', workDir: string, metadata?: object }` → `201` with the created `SessionRecord`, `501` for `codex` (not implemented yet), `400` if `workDir` doesn't exist, or `403` if it is outside the permitted roots (see `ROUTER_ALLOWED_ROOTS`, which defaults to your home directory).
-- `GET /sessions` — list, optional `?agentType=` / `?status=` filters.
+- `GET /sessions` — list, optional `?agentType=` / `?status=` filters. Each record carries a derived `projectRoot` (the enclosing git repository, else the `workDir` itself), which the web UI groups by.
 - `GET /sessions/:id` — `404` if missing.
+- `POST /sessions/:id/resume` — relaunches a stopped session with its conversation intact → `202` with the record in `starting`. `409` if it is already running or has no resumable conversation, `501` if the agent type doesn't support it. See "Resuming a session after a restart" below.
 - `DELETE /sessions/:id` — stops the session, `204`.
 - `POST /webhooks/:sessionId` — `{ content: string, callback_url?: string, meta?: object }` → `202` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address.
 - `GET /sessions/:id/events` — recent events/replies for that session (useful when you didn't pass a `callback_url`).
@@ -173,5 +174,44 @@ the callback client — none of them spawn a real `claude` process.
   `raysonmeng/agent-bridge` for prior art).
 - Content/header-based routing across multiple candidate sessions — v1 uses
   explicit `POST /webhooks/:sessionId` addressing only.
-- Reattaching to sessions across a router restart (any `running` session
-  found in the snapshot on boot is marked `stopped`, not resumed).
+- *Reattaching* to the original agent process across a router restart. The
+  router owns the pty, so the process dies with it and any `running` session in
+  the snapshot is marked `stopped` on boot. Sessions can be **resumed** instead
+  — see below — which restores the conversation but not the process.
+
+## Projects
+
+Sessions are grouped in the web UI by the project they sit in — the enclosing
+git repository if there is one, otherwise the working directory itself. So a
+session at `repo/` and one at `repo/app/` appear under the same project.
+
+Nothing to configure and nothing to create: the grouping is derived from
+`workDir` on every boot, so existing sessions are grouped retroactively. Each
+project header carries a **＋** that starts a session already pointed at that
+folder, and `Ctrl/Cmd+K` lists projects for jumping and for spawning into.
+
+## Resuming a session after a restart
+
+`POST /sessions/:id/resume` relaunches a stopped session's agent with its
+conversation intact, keeping the same session id, workDir and metadata — so
+webhook senders and callbacks pointed at that id keep working. Responds `202`
+with the record in `starting`; poll `GET /sessions/:id` for the transition.
+
+```bash
+curl -X POST http://127.0.0.1:4500/sessions/sess_abc123/resume
+```
+
+In the web UI a **Resume** button appears in the session header when the
+session can be resumed.
+
+What does *not* carry over: the pid, the channel port, the channel token and
+the terminal scrollback are all new, and anything the agent was doing mid-turn
+when the router stopped is lost. Recorded events/replies are also gone, since
+`EventStore` is in-memory.
+
+The action is only offered when the agent's conversation is actually still on
+disk, rechecked on every boot — so a transcript deleted between runs means no
+Resume button rather than a button that fails. A session that never received an
+event has no conversation to resume. `409` means the session is running, has no
+recorded conversation id, or its transcript is gone; `501` means the agent type
+doesn't support resuming at all (the Codex stub).
