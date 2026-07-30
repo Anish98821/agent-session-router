@@ -175,7 +175,7 @@ sequenceDiagram
     WH->>WH: validate envelope +<br/>assertSafeCallbackUrl
     WH->>CH: POST /inject
     CH->>CC: MCP notification<br/>notifications/claude/channel
-    Note over CC: arrives in-band as<br/>&lt;channel source="router-channel"&gt;
+    Note over CC: arrives in-band as a channel<br/>block tagged source=router-channel
     WH-->>EXT: 202 {eventId}
     CC->>CH: reply tool (pre-approved via<br/>--allowedTools)
     CH->>INT: POST + Bearer channelToken
