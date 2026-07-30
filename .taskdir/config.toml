@@ -1,3 +1,0 @@
-# taskdir project config
-name = "agent-session-router"
-tasks_dir = ".taskdir/tasks"
