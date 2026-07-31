@@ -6,6 +6,7 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
+import { SettingsDialog } from '@/components/SettingsDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
 import { usePoll } from '@/usePoll';
@@ -25,10 +26,13 @@ export function App() {
   const [newSessionDir, setNewSessionDir] = useState<string | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
 
   // Fetched once: whether the router has a token configured at all, which
-  // decides if a "Sign out" control would do anything.
+  // decides if a "Sign out" control would do anything. Settings pushes an
+  // update back through onAuthChanged rather than this being re-polled —
+  // generating the first token must make Sign out appear immediately.
   useEffect(() => {
     authStatus().then(
       (s) => setAuthRequired(s.required),
@@ -81,6 +85,7 @@ export function App() {
         onToggleRail={() => setRailOpen((v) => !v)}
         onNewSession={newSessionAnywhere}
         onOpenPalette={() => setPaletteOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
         rail={
           <SessionRail
             sessions={sessions}
@@ -130,6 +135,12 @@ export function App() {
         }}
       />
 
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onAuthChanged={(status) => setAuthRequired(status.required)}
+      />
+
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -137,6 +148,7 @@ export function App() {
         onSelectSession={selectSession}
         onNewSession={newSessionAnywhere}
         onNewSessionIn={newSessionIn}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <Toaster />

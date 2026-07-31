@@ -86,8 +86,18 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > **Exposing it requires a token.** Set `--auth-token` / `ROUTER_AUTH_TOKEN` and
 > the API, the web UI and the terminal socket all require it — as a
 > `Authorization: Bearer <token>` header, or the cookie the browser gets from
-> the `/login` form. Without a token set, the router **refuses to start** on a
-> non-loopback interface rather than warning and continuing.
+> the `/login` form. That includes inbound `POST /webhooks/:id`, so CI and
+> monitoring senders need it too. Without a token set, the router **refuses to
+> start** on a non-loopback interface rather than warning and continuing.
+>
+> **Or generate one from the web UI** (Settings, or `⌘K` → "Settings and access
+> token") and rotate it there whenever you need to. A UI-generated token is
+> stored **hashed** in `ROUTER_DATA_DIR` and survives restarts; the plaintext is
+> shown exactly once, because the router keeps no copy of it. Rotating
+> invalidates the old token everywhere at once — every browser, every webhook
+> sender, every open terminal — while keeping the browser that rotated it signed
+> in. If `ROUTER_AUTH_TOKEN` is set, it wins and the UI refuses to rotate: the
+> deployment owns that secret, not the app.
 >
 > A token is defence in depth, not a substitute for an authenticating proxy. If
 > you publish this over a tunnel, put an identity layer (e.g. Cloudflare Access)
@@ -109,6 +119,9 @@ Requires:
 - `DELETE /sessions/:id` — stops the session, `204`.
 - `POST /webhooks/:sessionId` — `{ content: string, callback_url?: string, meta?: object }` → `202` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address.
 - `GET /sessions/:id/events` — recent events/replies for that session (useful when you didn't pass a `callback_url`).
+- `GET /auth/status` — `{ required, source: 'env' | 'stored' | 'none', canRotate, createdAt }`. Public, so the UI can render before it has a credential. Never returns the token or its hash.
+- `POST /auth/token` — generates the first token, or rotates the current one → `201` with `{ token, createdAt, rotated }`. **The only time the plaintext is returned.** Re-issues the caller's cookie so rotating doesn't sign you out. `409` if `ROUTER_AUTH_TOKEN` owns the token, `403` if minting the *first* token from off-machine, `401` once a token exists and you don't present it.
+- `DELETE /auth/token` — turns authentication off, `204`. `409` if the token is env-managed or the router is bound to a non-loopback address.
 
 ## How the Claude adapter works
 

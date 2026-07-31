@@ -10,6 +10,7 @@ import { statusCodeForError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { SessionRegistry } from './registry/SessionRegistry.js';
 import { credentialFrom } from './lib/auth.js';
+import { AuthPolicy, resolveAuthPolicy } from './lib/authPolicy.js';
 import { rateLimiter } from './lib/rateLimit.js';
 import { buildAuthGate } from './routes/auth.js';
 import { sessionsRouter } from './routes/sessions.js';
@@ -24,8 +25,13 @@ export interface BuildServerOptions {
   adapters?: Record<AgentType, SessionAdapter>;
   dataDir?: string;
   /** Overrides `config.authToken`. Tests set this to exercise the gate without
-   * mutating process env; `undefined` means auth is off. */
+   * mutating process env; `undefined` means auth is off. Behaves exactly like
+   * the env var, i.e. the token cannot be rotated from the UI. */
   authToken?: string;
+  /** The already-resolved policy. `index.ts` passes the same instance it used
+   * to decide whether to refuse a non-loopback bind — two policies reading the
+   * same auth.json would be two sources of truth for one secret. */
+  authPolicy?: AuthPolicy;
   /** Directories a session may be rooted at, and the picker may list.
    * Defaults to `config.allowedRoots`. */
   allowedRoots?: string[];
@@ -64,8 +70,17 @@ export function buildServer(options: BuildServerOptions = {}) {
   // Ahead of auth so an unauthenticated flood is bounded too.
   if (options.rateLimit !== false) app.use(rateLimiter());
 
-  const authGate = buildAuthGate(options.authToken ?? config.authToken);
+  // An explicit `authToken` option stands in for the env var, so tests that
+  // pass one get env semantics (fixed, not rotatable) rather than accidentally
+  // exercising a different code path from production.
+  const authPolicy =
+    options.authPolicy ??
+    (options.authToken
+      ? new AuthPolicy(options.authToken)
+      : resolveAuthPolicy(config.authToken, dataDir));
+  const authGate = buildAuthGate(authPolicy, config.host);
   app.locals.authGate = authGate;
+  app.locals.authPolicy = authPolicy;
   app.use(authGate.middleware);
   app.use(authGate.router);
 

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Copy, FolderGit2, Moon, Plus, Sun } from 'lucide-react';
+import { Copy, FolderGit2, Moon, Plus, Settings, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import type { SessionRecord } from '@/api';
 import {
@@ -27,6 +27,7 @@ export function CommandPalette({
   onSelectSession,
   onNewSession,
   onNewSessionIn,
+  onOpenSettings,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,6 +35,7 @@ export function CommandPalette({
   onSelectSession: (id: string) => void;
   onNewSession: () => void;
   onNewSessionIn: (projectRoot: string) => void;
+  onOpenSettings: () => void;
 }) {
   const { theme, toggle } = useTheme();
   const projects = groupByProject(sessions);
@@ -126,6 +128,13 @@ export function CommandPalette({
           <CommandItem value="copy endpoint url webhook" onSelect={() => run(copyCurrent)}>
             <Copy />
             Copy endpoint for the open session
+          </CommandItem>
+          <CommandItem
+            value="settings access token rotate auth secret"
+            onSelect={() => run(onOpenSettings)}
+          >
+            <Settings />
+            Settings and access token
           </CommandItem>
           <CommandItem value="theme dark light toggle" onSelect={() => run(toggle)}>
             {theme === 'dark' ? <Sun /> : <Moon />}

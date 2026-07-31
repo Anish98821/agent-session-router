@@ -1,4 +1,4 @@
-import { LogOut, Menu, Moon, Plus, Search, Sun } from 'lucide-react';
+import { LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { logout } from '@/api';
 import { useTheme } from '@/lib/theme';
@@ -15,6 +15,7 @@ export function AppShell({
   children,
   onNewSession,
   onOpenPalette,
+  onOpenSettings,
   railOpen,
   onToggleRail,
   authRequired = false,
@@ -23,6 +24,7 @@ export function AppShell({
   children: React.ReactNode;
   onNewSession: () => void;
   onOpenPalette: () => void;
+  onOpenSettings: () => void;
   railOpen: boolean;
   onToggleRail: () => void;
   /** Passed in rather than fetched here — this component owns no data
@@ -80,6 +82,19 @@ export function AppShell({
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
         >
           {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
+
+        {/* Always rendered, unlike Sign out: with no token configured this is
+            the only way to create the first one, so hiding it when auth is off
+            would hide the control precisely when it matters most. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          onClick={onOpenSettings}
+          aria-label="Settings"
+        >
+          <Settings className="size-4" />
         </Button>
 
         {/* Only rendered when the router actually has a token configured —

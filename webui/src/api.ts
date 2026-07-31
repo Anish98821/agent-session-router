@@ -37,12 +37,25 @@ export interface BrowseResponse {
  * reason in `error`, and surfacing that beats "HTTP 500" for the whole class of
  * failures this UI hits (bad workDir, EPERM on browse, adapter spawn timeout). */
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(path, options);
+  let res = await fetch(path, options);
   if (res.status === 401) {
-    // The session cookie expired or was cleared. The login form is served by
-    // the server itself, so a navigation is the whole recovery — showing an
-    // "Authentication required" toast on a 3s poll loop would just stack
-    // toasts forever while the user could do nothing about it.
+    // Retry ONCE before giving up.
+    //
+    // Rotating the token has an unavoidable window: a request that left before
+    // the rotation committed arrives carrying the old credential and comes back
+    // 401, even though this browser already holds the new cookie. Redirecting
+    // on that first 401 signed the operator out moments after a rotation that
+    // was supposed to keep them in — observed live on the 3s poll loop.
+    //
+    // Retrying is safe for every verb here: a 401 is refused at the gate before
+    // any handler runs, so nothing was created, sent or deleted.
+    res = await fetch(path, options);
+  }
+  if (res.status === 401) {
+    // Genuinely unauthenticated. The login form is served by the server itself,
+    // so a navigation is the whole recovery — an "Authentication required"
+    // toast on a 3s poll loop would just stack forever while the user could do
+    // nothing about it.
     window.location.assign('/login');
     throw new Error('Authentication required');
   }
@@ -57,10 +70,37 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** Where the operator token comes from. `env` means ROUTER_AUTH_TOKEN /
+ * --auth-token owns it and the UI must not offer to change it. */
+export type AuthSource = 'env' | 'stored' | 'none';
+
+export interface AuthStatus {
+  required: boolean;
+  source: AuthSource;
+  canRotate: boolean;
+  createdAt: string | null;
+}
+
 /** Whether the router is running with a token configured. Public, so it works
  * before the app has any credential. */
-export function authStatus(): Promise<{ required: boolean }> {
-  return api<{ required: boolean }>('/auth/status');
+export function authStatus(): Promise<AuthStatus> {
+  return api<AuthStatus>('/auth/status');
+}
+
+/** Mints a new token, invalidating the previous one everywhere. The plaintext
+ * comes back exactly once — the server keeps only a hash — so whatever calls
+ * this owns showing it before it is gone for good. The response also re-issues
+ * this browser's cookie, which is why rotating doesn't sign you out. */
+export function rotateToken(): Promise<{ token: string; createdAt: string; rotated: boolean }> {
+  return api<{ token: string; createdAt: string; rotated: boolean }>('/auth/token', {
+    method: 'POST',
+  });
+}
+
+/** Turns authentication off. The server refuses this unless it is bound to
+ * loopback. */
+export function clearToken(): Promise<null> {
+  return api<null>('/auth/token', { method: 'DELETE' });
 }
 
 export async function logout(): Promise<void> {

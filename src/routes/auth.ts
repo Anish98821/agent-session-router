@@ -1,7 +1,9 @@
 import type { IncomingMessage } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express, { Router } from 'express';
-import { AUTH_COOKIE, AuthFailureLimiter, isAuthenticated, secretsMatch, sourceKey } from '../lib/auth.js';
+import { AUTH_COOKIE, AuthFailureLimiter, sourceKey } from '../lib/auth.js';
+import type { AuthPolicy } from '../lib/authPolicy.js';
+import { isLoopbackHost } from '../lib/net.js';
 import { logger } from '../lib/logger.js';
 
 /** Paths reachable without a credential.
@@ -16,6 +18,13 @@ import { logger } from '../lib/logger.js';
  * the adapter — rather than the operator secret. See the note in server.ts.
  */
 const PUBLIC_PATHS = new Set(['/health', '/login', '/logout', '/auth/status']);
+
+/** Deliberately NOT public: `POST /auth/token` rotates the operator secret, so
+ * once a token exists the middleware must demand it like any other route. When
+ * no token exists yet the middleware short-circuits on `!policy.required` and
+ * the route is reachable — that is the bootstrap, and `assertBootstrapAllowed`
+ * below is what keeps it from being a hole. */
+const TOKEN_PATH = '/auth/token';
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.has(pathname) || pathname.startsWith('/internal/');
@@ -76,11 +85,33 @@ export interface AuthGate {
   allows: (req: IncomingMessage) => boolean;
 }
 
-export function buildAuthGate(token: string | undefined): AuthGate {
+/**
+ * Guards the one moment this API can be called without a credential: minting
+ * the *first* token, when none is configured.
+ *
+ * It is not a hole today — reaching the UI unauthenticated already requires
+ * being on this machine, because index.ts exits 1 on a non-loopback bind with
+ * no token, and anything on this machine can already spawn an agent with Bash.
+ * But that is a property of a check in a different file. Asserting it here
+ * means the bootstrap stays closed even if that one is ever relaxed.
+ */
+function assertBootstrapAllowed(req: Request, res: Response): boolean {
+  const remote = req.socket.remoteAddress ?? '';
+  if (isLoopbackHost(remote)) return true;
+  logger.warn('Refused off-machine attempt to mint the first operator token', { source: remote });
+  res.status(403).json({
+    error:
+      'The first operator token can only be created from this machine. ' +
+      'Set ROUTER_AUTH_TOKEN / --auth-token instead.',
+  });
+  return false;
+}
+
+export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthGate {
   const limiter = new AuthFailureLimiter();
 
   const middleware: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
-    if (!token || isPublic(req.path)) return next();
+    if (!policy.required || isPublic(req.path)) return next();
 
     const key = sourceKey(req);
     if (limiter.isBlocked(key)) {
@@ -89,7 +120,7 @@ export function buildAuthGate(token: string | undefined): AuthGate {
       return;
     }
 
-    if (isAuthenticated(req, token)) {
+    if (policy.authenticates(req)) {
       limiter.recordSuccess(key);
       return next();
     }
@@ -111,11 +142,68 @@ export function buildAuthGate(token: string | undefined): AuthGate {
 
   // Whether auth is configured at all — not a secret (an unauthenticated 401
   // already reveals it), and the web UI needs it to decide whether a "Sign
-  // out" control would be a dead button.
-  router.get('/auth/status', (_req, res) => res.json({ required: Boolean(token) }));
+  // out" control would be a dead button. `source`/`canRotate` are the same
+  // kind of fact: they say which control the settings pane may offer, and a
+  // rotate button that always 409s is worse than no button.
+  router.get('/auth/status', (_req, res) =>
+    res.json({
+      required: policy.required,
+      source: policy.source,
+      canRotate: policy.canRotate,
+      createdAt: policy.createdAt ?? null,
+    }),
+  );
+
+  /** Generate the first token, or rotate an existing one.
+   *
+   * Rotation invalidates every other credential in existence — that is the
+   * point of the button — so the caller's own cookie is re-issued in the same
+   * response. Without that, rotating from the browser would sign the operator
+   * out on the very next request. */
+  router.post(TOKEN_PATH, (req, res) => {
+    if (!policy.canRotate) {
+      res.status(409).json({
+        error:
+          'The operator token is set by ROUTER_AUTH_TOKEN / --auth-token. ' +
+          'Change it where it is configured, or unset it to manage the token here.',
+      });
+      return;
+    }
+    if (!policy.required && !assertBootstrapAllowed(req, res)) return;
+
+    const rotated = policy.required;
+    const { token: fresh, createdAt } = policy.rotate();
+    res.cookie(AUTH_COOKIE, fresh, cookieOptions(req));
+    logger.info(rotated ? 'Operator token rotated' : 'Operator token created', {
+      source: sourceKey(req),
+    });
+    // The only time the plaintext leaves the server. Nothing stores it.
+    res.status(201).json({ token: fresh, createdAt, rotated });
+  });
+
+  /** Turn auth off again. Refused unless the router is bound to loopback:
+   * index.ts refuses to *start* unauthenticated off-machine, and allowing it
+   * to be switched off at runtime would route straight around that. */
+  router.delete(TOKEN_PATH, (req, res) => {
+    if (!policy.canRotate) {
+      res.status(409).json({ error: 'The operator token is set by ROUTER_AUTH_TOKEN / --auth-token.' });
+      return;
+    }
+    if (!isLoopbackHost(bindHost)) {
+      res.status(409).json({
+        error: `Refusing to disable authentication while bound to ${bindHost}. ` +
+          'This router would be reachable off-machine with no credential.',
+      });
+      return;
+    }
+    policy.disable();
+    logger.warn('Operator token removed — authentication is now off', { source: sourceKey(req) });
+    res.clearCookie(AUTH_COOKIE, { ...cookieOptions(req), maxAge: undefined });
+    res.status(204).end();
+  });
 
   router.get('/login', (req, res) => {
-    if (!token) {
+    if (!policy.required) {
       res.redirect('/');
       return;
     }
@@ -123,7 +211,7 @@ export function buildAuthGate(token: string | undefined): AuthGate {
   });
 
   router.post('/login', (req, res) => {
-    if (!token) {
+    if (!policy.required) {
       res.redirect('/');
       return;
     }
@@ -136,9 +224,11 @@ export function buildAuthGate(token: string | undefined): AuthGate {
 
     const body = req.body as { token?: string } | undefined;
     const presented = typeof body?.token === 'string' ? body.token : '';
-    if (presented && secretsMatch(presented, token)) {
+    if (presented && policy.verify(presented)) {
       limiter.recordSuccess(key);
-      res.cookie(AUTH_COOKIE, token, cookieOptions(req));
+      // The cookie carries what the user presented, not a server-side copy —
+      // with a stored token the router only ever holds the hash.
+      res.cookie(AUTH_COOKIE, presented, cookieOptions(req));
       res.redirect('/');
       return;
     }
@@ -153,5 +243,7 @@ export function buildAuthGate(token: string | undefined): AuthGate {
     res.status(204).end();
   });
 
-  return { middleware, router, allows: (req: IncomingMessage) => isAuthenticated(req, token) };
+  // Delegates to the same policy object the middleware uses, so a rotation is
+  // effective on the terminal socket at the same instant as on the REST API.
+  return { middleware, router, allows: (req: IncomingMessage) => policy.authenticates(req) };
 }
