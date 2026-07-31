@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Copy, KeyRound, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { authStatus, clearToken, createKey, listKeys, revokeKey } from '@/api';
+import { authStatus, clearPin, clearToken, createKey, listKeys, revokeKey, setPin } from '@/api';
 import type { ApiKey, AuthStatus, KeyScope } from '@/api';
 import {
   AlertDialog,
@@ -61,6 +61,8 @@ export function SettingsPage({
   const [copied, setCopied] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<ApiKey | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [pinValue, setPinValue] = useState('');
+  const [confirmClearPin, setConfirmClearPin] = useState(false);
   const backLink = useLinkProps('/');
 
   /**
@@ -164,6 +166,40 @@ export function SettingsPage({
 
   const envManaged = status?.source === 'env';
   const adminCount = keys.filter((k) => k.scope === 'admin').length;
+
+  async function onSetPin(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!/^\d{6}$/.test(pinValue)) {
+      toast.error('PIN must be exactly 6 digits');
+      return;
+    }
+    setBusy(true);
+    try {
+      await setPin(pinValue);
+      setPinValue('');
+      toast.success('PIN set');
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onClearPin() {
+    setBusy(true);
+    try {
+      await clearPin();
+      toast.success('PIN removed');
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+      setConfirmClearPin(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
@@ -348,6 +384,77 @@ export function SettingsPage({
           </section>
         </div>
       )}
+
+      {/* The PIN is separate from keys on purpose: it is a second factor over
+          this browser, not a credential. It applies to the UI and the terminal,
+          never to bearer-token API calls — so switching it on cannot break the
+          webhook senders that are the router's actual job. */}
+      <section className="mt-8 space-y-3 border-t border-border pt-8">
+        <h2 className="label-eyebrow text-muted-foreground">Web UI PIN</h2>
+        <p className="font-sans text-sm leading-relaxed text-muted-foreground">
+          {status?.pinRequired
+            ? 'This browser re-locks after 30 minutes of inactivity. Agents keep running and webhooks keep being delivered while locked.'
+            : 'A 6-digit PIN over the web UI and terminal, on top of your key. It re-locks after 30 minutes idle, so an unattended browser is not permanent access. It never applies to API calls made with a bearer token.'}
+        </p>
+        <form onSubmit={onSetPin} className="flex items-end gap-3 max-sm:flex-col max-sm:items-stretch">
+          <div className="space-y-1.5 sm:w-48">
+            <Label htmlFor="pin-value">{status?.pinRequired ? 'New PIN' : 'PIN'}</Label>
+            <Input
+              id="pin-value"
+              value={pinValue}
+              onChange={(e) => setPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="off"
+              type="password"
+              placeholder="6 digits"
+              className="tracking-[0.3em]"
+            />
+          </div>
+          <div className="flex gap-2 max-sm:flex-col-reverse">
+            {status?.pinRequired && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-muted-foreground"
+                disabled={busy}
+                onClick={() => setConfirmClearPin(true)}
+              >
+                Remove PIN
+              </Button>
+            )}
+            <Button type="submit" variant="outline" disabled={busy || pinValue.length !== 6}>
+              {status?.pinRequired ? 'Change PIN' : 'Set PIN'}
+            </Button>
+          </div>
+        </form>
+        {status?.pinRequired && (
+          <p className="font-sans text-xs leading-relaxed text-muted-foreground">
+            Changing it signs every other unlocked browser out. If you are ever locked out by too
+            many wrong attempts, an admin key sent as a bearer token clears the limit.
+          </p>
+        )}
+      </section>
+
+      <AlertDialog open={confirmClearPin} onOpenChange={setConfirmClearPin}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove the web UI PIN?</AlertDialogTitle>
+            <AlertDialogDescription className="font-sans">
+              The UI and terminal will stop re-locking on idle. Anyone holding this browser's access
+              key gets straight in, for as long as that key is valid.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep the PIN</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void onClearPin()}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Remove PIN
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={pendingRevoke !== null}

@@ -11,6 +11,7 @@ import { logger } from './lib/logger.js';
 import { SessionRegistry } from './registry/SessionRegistry.js';
 import { credentialFrom } from './lib/auth.js';
 import { AuthPolicy, resolveAuthPolicy } from './lib/authPolicy.js';
+import { PinLock } from './lib/pinLock.js';
 import { rateLimiter } from './lib/rateLimit.js';
 import { buildAuthGate } from './routes/auth.js';
 import { sessionsRouter } from './routes/sessions.js';
@@ -38,6 +39,8 @@ export interface BuildServerOptions {
   /** Set false to disable request rate limiting. Tests that fire many requests
    * in a tight loop turn it off; production never should. */
   rateLimit?: boolean;
+  /** The UI PIN lock. Injected by tests; defaults to one rooted at `dataDir`. */
+  pinLock?: PinLock;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -78,9 +81,13 @@ export function buildServer(options: BuildServerOptions = {}) {
     (options.authToken
       ? new AuthPolicy(options.authToken)
       : resolveAuthPolicy(config.authToken, dataDir));
-  const authGate = buildAuthGate(authPolicy, config.host);
+  // The PIN is a second factor over the web UI; it lives in the same dataDir so
+  // it survives a restart, which is what the rolling idle unlock relies on.
+  const pinLock = options.pinLock ?? new PinLock(dataDir);
+  const authGate = buildAuthGate(authPolicy, config.host, pinLock);
   app.locals.authGate = authGate;
   app.locals.authPolicy = authPolicy;
+  app.locals.pinLock = pinLock;
   app.use(authGate.middleware);
   app.use(authGate.router);
 

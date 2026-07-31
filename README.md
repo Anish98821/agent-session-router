@@ -105,6 +105,15 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > If `ROUTER_AUTH_TOKEN` is set it wins, and the UI refuses to manage keys at
 > all — the deployment owns that secret, not the app.
 >
+> **A 6-digit web UI PIN** can be set in the same place. It is a *second factor*
+> over the browser and the terminal, never a credential: 6 digits is ~20 bits,
+> which a distributed attack exhausts in about an hour, so it is not something
+> to expose a port behind. What it does is re-lock an unattended browser after
+> 30 minutes idle, which a cookie-borne key never does on its own. It never
+> applies to bearer-token calls, so webhook senders are unaffected. Wrong PINs
+> lock out globally after 5 attempts; presenting an admin key as a bearer token
+> clears that, so you can always recover with `curl`.
+>
 > A token is defence in depth, not a substitute for an authenticating proxy. If
 > you publish this over a tunnel, put an identity layer (e.g. Cloudflare Access)
 > in front of the whole hostname as well.
@@ -130,6 +139,9 @@ Requires:
 - `POST /auth/keys` — `{ name, scope: 'admin' | 'webhook' }` → `201` with `{ token, key }`. **The only time a key's plaintext is returned.** `400` on an unknown scope, `409` if `ROUTER_AUTH_TOKEN` owns access, `403` if creating the *first* key from off-machine.
 - `DELETE /auth/keys/:id` — revokes one key, `204`. Every other key keeps working. `409` on the last admin key (create another first, or turn auth off), `404` if unknown.
 - `DELETE /auth/token` — turns authentication off entirely, `204`. `409` if access is env-managed or the router is bound to a non-loopback address.
+- `POST /auth/pin` — `{ pin }`, 6 digits → `201`. Sets or replaces the web UI PIN, invalidating every existing unlock. `POST /auth/pin/unlock` exchanges the PIN for an unlock cookie (`401` wrong, `429` locked out). `DELETE /auth/pin` removes it, `204`.
+
+Any request from a browser (cookie-authenticated) gets `423 Locked` while the UI PIN is unlocked; bearer-token calls are never affected.
 
 ## How the Claude adapter works
 

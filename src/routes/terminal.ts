@@ -26,6 +26,7 @@ const TERMINAL_PATH = /^\/sessions\/([^/]+)\/terminal$/;
 const REASON_PHRASES: Record<number, string> = {
   401: "Unauthorized",
   403: "Forbidden",
+  423: "Locked",
   404: "Not Found",
   429: "Too Many Requests",
   501: "Not Implemented",
@@ -80,6 +81,16 @@ export function attachTerminalSocket(
     const decision = authGate.allows(request, "GET", url.split("?")[0]);
     if (decision === "unauthenticated") {
       rejectUpgrade(socket as Socket, 401, "Authentication required");
+      return;
+    }
+    if (decision === "locked") {
+      // The key is valid; the UI PIN has simply timed out. The terminal is the
+      // most sensitive surface here, so it re-locks with everything else.
+      rejectUpgrade(
+        socket as Socket,
+        423,
+        "Locked — enter the UI PIN to unlock this browser",
+      );
       return;
     }
     if (decision === "forbidden") {

@@ -328,6 +328,65 @@ while `scrollWidth === innerWidth`** — the page did not scroll sideways, so th
 usual overflow check saw nothing. It stacks below `sm` now. When checking a new
 layout, look at it as well as measuring it.
 
+### The web UI PIN is a SECOND factor, and the arithmetic is why
+
+`lib/pinLock.ts`. Six digits is 10^6 — about 20 bits. Against one source and
+the 10/min failure limiter that averages ~35 days, but **a 1,000-host botnet
+gets 10,000 attempts a minute and averages under an hour**. So a PIN is never a
+credential here: `index.ts` still refuses to start non-loopback without a real
+key, and nothing in `pinLock.ts` satisfies that check. What it buys is the one
+thing a bearer token cannot do — a key sits in a cookie forever, and this
+re-locks on idle.
+
+**scrypt, not sha256.** This is the case `tokenStore.ts` said its plain SHA-256
+was only valid until: hashing is fine for 32 random bytes we minted because
+there is nothing to guess, but a 10^6 space falls offline in microseconds. Per-
+PIN salt, `N=32768`, ~100ms a verification (which throttles online guessing for
+free). If a PIN is ever accepted where a key is expected, or vice versa, that
+distinction is the thing to re-check.
+
+**THE ENFORCEMENT RULE: the PIN applies to credentials presented by *cookie*,
+never by *bearer header*.** `presentedCredential()` reports which, and
+collapsing it back to a bare string is how the regression returns — a PIN over
+bearer calls 423s every CI and monitoring sender the moment it is switched on,
+which is a silent outage of the router's actual job. Pinned by the first test in
+`test/unit/pinLock.test.ts`.
+
+Enforced at **both** call sites as ever, and the upgrade answers **423**, not
+401: the key is valid and only the second factor is missing, so `api.ts` must
+not bounce the operator to the sign-in form.
+
+Other decisions worth not undoing:
+
+- **Lockout is GLOBAL, not per-IP** — per-IP is exactly what a distributed
+  guess defeats. Normally too brutal, except **a valid admin *bearer* key
+  clears it**, so the token is always the recovery path and an attacker cannot
+  lock the operator out of their own router. That recovery path is what makes
+  the harsh counter affordable; remove it and the policy has to soften.
+- Lockout state is **in memory**, so a restart resets it. Acceptable — an
+  attacker cannot restart the router — and documented rather than hidden.
+- **Setting the PIN rotates the unlock secret**, which invalidates every unlock
+  already in the wild. A compromised session must not survive the response to
+  it. It also means the operator who just set it gets a fresh unlock in the same
+  response, rather than being asked to type what they chose a second ago.
+- The unlock is a **signed cookie carrying its own issue time**, so it survives
+  a restart with nothing persisted per session, and is refreshed only once it
+  has some age — otherwise every response carries a `Set-Cookie`.
+
+**Two interaction bugs found in the browser, both pinned:**
+
+1. **`/assets/*` must be exempt from the lock.** A locked browser doing a cold
+   page load gets `index.html` through (it is an HTML GET) but its `<script>`
+   request carries an `Accept` without `text/html`, so it was answered 423 — the
+   bundle never loaded and the page rendered **blank**, with no lock screen and
+   no error. The PIN gates data, not the app shell, and the visitor is already
+   key-authenticated.
+2. **`unlockWithPin` deliberately does NOT go through `api()`.** A wrong PIN
+   answers 401, and `api()` treats any 401 as "credential gone" and navigates to
+   `/login` — so a typo threw the operator out to the sign-in form and told them
+   their key was bad when it was fine. This is the one endpoint where a 401 is
+   an expected answer, so it reads the response itself.
+
 ### Two client-side traps, both found in a browser and both pinned
 
 - **`webui/src/api.ts` retries ONCE on a 401 before redirecting to `/login`.**

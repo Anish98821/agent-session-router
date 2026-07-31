@@ -51,6 +51,13 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     // any handler runs, so nothing was created, sent or deleted.
     res = await fetch(path, options);
   }
+  // 423 Locked: the credential is valid, the UI PIN has timed out. Distinct
+  // from 401 on purpose — redirecting to /login here would tell the operator
+  // their key is wrong when it is fine. The lock overlay handles it instead.
+  if (res.status === 423) {
+    for (const listener of lockListeners) listener();
+    throw new Error('Locked');
+  }
   if (res.status === 401) {
     // Genuinely unauthenticated. The login form is served by the server itself,
     // so a navigation is the whole recovery — an "Authentication required"
@@ -90,6 +97,64 @@ export interface AuthStatus {
   required: boolean;
   source: AuthSource;
   canManageKeys: boolean;
+  pinRequired: boolean;
+  pinUnlocked: boolean;
+  pinUpdatedAt: string | null;
+}
+
+/** Fired when any call comes back 423 — the key is fine, the browser is locked.
+ * A module-level event rather than per-call handling, because the lock can
+ * surface on any request including a background poll tick. */
+type LockListener = () => void;
+const lockListeners = new Set<LockListener>();
+
+export function onLocked(listener: LockListener): () => void {
+  lockListeners.add(listener);
+  return () => lockListeners.delete(listener);
+}
+
+export interface UnlockResult {
+  ok: boolean;
+  error?: string;
+  retryAfterSeconds?: number;
+}
+
+/**
+ * Deliberately NOT routed through `api()`.
+ *
+ * A wrong PIN answers 401, and `api()` treats any 401 as "this session's
+ * credential is gone" and navigates to /login — which for a mistyped PIN threw
+ * the operator out to the sign-in form and told them their key was bad when it
+ * was fine. Observed live. This is the one endpoint where a 401 is an expected,
+ * meaningful answer, so it reads the response itself.
+ */
+export async function unlockWithPin(pin: string): Promise<UnlockResult> {
+  const res = await fetch('/auth/pin/unlock', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pin }),
+  });
+  if (res.ok) return { ok: true };
+  const body = (await res.json().catch(() => null)) as
+    | { error?: string; retryAfterSeconds?: number }
+    | null;
+  return {
+    ok: false,
+    error: body?.error ?? `HTTP ${res.status}`,
+    retryAfterSeconds: body?.retryAfterSeconds,
+  };
+}
+
+export function setPin(pin: string): Promise<{ pinRequired: boolean }> {
+  return api<{ pinRequired: boolean }>('/auth/pin', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pin }),
+  });
+}
+
+export function clearPin(): Promise<null> {
+  return api<null>('/auth/pin', { method: 'DELETE' });
 }
 
 /** Whether the router is running with access control configured. Public, so it

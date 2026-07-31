@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../../../webui/src/api.js';
+import { api, onLocked, unlockWithPin } from '../../../webui/src/api.js';
 
 /**
  * The rotation race, pinned.
@@ -62,6 +62,46 @@ describe('api() 401 handling', () => {
 
     await api('/health');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * A wrong PIN answers 401. Routed through `api()` that navigated to /login,
+   * throwing the operator out to the sign-in form over a typo and telling them
+   * their key was bad when it was fine. Observed live against a running router.
+   */
+  it('does not redirect to /login when a PIN is simply wrong', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(401, { error: 'Incorrect PIN' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await unlockWithPin('000000');
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Incorrect PIN');
+    expect(assign).not.toHaveBeenCalled();
+    // And no retry — it is a deliberate answer, not a transient failure.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the lockout delay through so the lock screen can count down', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(response(429, { error: 'Too many', retryAfterSeconds: 8 })),
+    );
+    const result = await unlockWithPin('000000');
+    expect(result).toMatchObject({ ok: false, retryAfterSeconds: 8 });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('notifies lock listeners on a 423 instead of redirecting', async () => {
+    // 423 means the key is valid and only the PIN timed out — a redirect would
+    // be the same wrong message as above.
+    const seen = vi.fn();
+    const off = onLocked(seen);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(423, { error: 'Locked', pin: true })));
+
+    await expect(api('/sessions')).rejects.toThrow(/Locked/);
+    expect(seen).toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+    off();
   });
 
   it('surfaces the server error message rather than a bare status', async () => {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { authStatus, listSessions } from '@/api';
+import { authStatus, listSessions, onLocked } from '@/api';
 import type { SessionRecord } from '@/api';
 import { AppShell } from '@/components/AppShell';
 import { CommandPalette } from '@/components/CommandPalette';
+import { LockScreen } from '@/components/LockScreen';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
@@ -28,6 +29,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [locked, setLocked] = useState(false);
   const route = useRoute();
   const onSettings = route === '/settings';
 
@@ -37,10 +39,18 @@ export function App() {
   // generating the first token must make Sign out appear immediately.
   useEffect(() => {
     authStatus().then(
-      (s) => setAuthRequired(s.required),
+      (s) => {
+        setAuthRequired(s.required);
+        if (s.pinRequired && !s.pinUnlocked) setLocked(true);
+      },
       () => setAuthRequired(false),
     );
   }, []);
+
+  // Any call — including a background poll tick — can come back 423 when the
+  // idle window expires, so the lock is subscribed globally rather than handled
+  // per request.
+  useEffect(() => onLocked(() => setLocked(true)), []);
 
   const refresh = useCallback(() => {
     listSessions(filters).then(
@@ -153,6 +163,18 @@ export function App() {
         onNewSessionIn={newSessionIn}
         onOpenSettings={() => navigate('/settings')}
       />
+
+      {/* Rendered over the app rather than replacing it: the lock can appear on
+          any poll tick, and the operator should find their place again after
+          unlocking rather than a reset UI. */}
+      {locked && (
+        <LockScreen
+          onUnlocked={() => {
+            setLocked(false);
+            refresh();
+          }}
+        />
+      )}
 
       <Toaster />
     </ThemeProvider>

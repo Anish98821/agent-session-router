@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { credentialFrom, secretsMatch } from './auth.js';
+import { presentedCredential, secretsMatch, type CredentialSource } from './auth.js';
 import {
   hashToken,
   keyIdFromToken,
@@ -35,6 +35,8 @@ export interface AuthResult {
   ok: boolean;
   scope?: KeyScope;
   keyId?: string;
+  /** Cookie means a browser, which is what the PIN lock applies to. */
+  source?: CredentialSource;
 }
 
 const DENIED: AuthResult = { ok: false };
@@ -126,12 +128,14 @@ export class AuthPolicy {
   /** THE check. Called from the Express middleware and, separately, from the
    * WebSocket upgrade handler — which Express middleware never runs for. */
   authenticate(req: Pick<IncomingMessage, 'headers'>): AuthResult {
+    const presented = presentedCredential(req);
     // Auth off: everything is permitted, including the terminal. Matches the
-    // REST surface rather than being a special case.
-    if (!this.required) return { ok: true, scope: 'admin' };
-    const presented = credentialFrom(req);
+    // REST surface rather than being a special case. The source is still
+    // reported, because a PIN can be set with no keys configured and the lock
+    // must still apply to the browser.
+    if (!this.required) return { ok: true, scope: 'admin', source: presented?.source ?? 'cookie' };
     if (presented === undefined) return DENIED;
-    return this.resolve(presented);
+    return { ...this.resolve(presented.value), source: presented.source };
   }
 
   /** Back-compat shorthand for "is this request allowed in at all". Scope is

@@ -40,13 +40,36 @@ export function parseCookies(header: string | undefined): Record<string, string>
  * since the browser WebSocket API cannot set headers, which is exactly why a
  * bearer-only scheme would leave the terminal unable to authenticate at all). */
 export function credentialFrom(req: Pick<IncomingMessage, 'headers'>): string | undefined {
+  return presentedCredential(req)?.value;
+}
+
+/** Where a credential came from — the distinction the PIN lock is built on.
+ *
+ * A cookie means a browser; a bearer header means curl, CI or a webhook
+ * sender. The PIN gates the former and never the latter, so switching a PIN on
+ * cannot break every automated sender you have configured. Collapsing these
+ * two back into a bare string is how that regression gets reintroduced. */
+export type CredentialSource = 'bearer' | 'cookie';
+
+export function presentedCredential(
+  req: Pick<IncomingMessage, 'headers'>,
+): { value: string; source: CredentialSource } | undefined {
   const header = req.headers.authorization;
   if (header?.startsWith('Bearer ')) {
     const value = header.slice('Bearer '.length).trim();
-    if (value) return value;
+    if (value) return { value, source: 'bearer' };
   }
   const cookie = parseCookies(req.headers.cookie);
-  return cookie[AUTH_COOKIE] || undefined;
+  const value = cookie[AUTH_COOKIE];
+  return value ? { value, source: 'cookie' } : undefined;
+}
+
+/** The unlock cookie, kept separate from the credential cookie on purpose: the
+ * PIN is a second factor, so it must be revocable without touching the key. */
+export const PIN_COOKIE = 'asr_pin';
+
+export function pinCookieFrom(req: Pick<IncomingMessage, 'headers'>): string | undefined {
+  return parseCookies(req.headers.cookie)[PIN_COOKIE] || undefined;
 }
 
 export function isAuthenticated(req: Pick<IncomingMessage, 'headers'>, token: string | undefined): boolean {

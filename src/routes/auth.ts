@@ -1,7 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express, { Router } from 'express';
-import { AUTH_COOKIE, AuthFailureLimiter, sourceKey } from '../lib/auth.js';
+import { AUTH_COOKIE, AuthFailureLimiter, PIN_COOKIE, pinCookieFrom, sourceKey } from '../lib/auth.js';
+import { PinLock } from '../lib/pinLock.js';
 import { scopeAllows, type AuthPolicy } from '../lib/authPolicy.js';
 import { KEY_SCOPES, type KeyScope } from '../lib/tokenStore.js';
 import { isLoopbackHost } from '../lib/net.js';
@@ -38,6 +39,26 @@ const PUBLIC_PATHS = new Set(['/health', '/login', '/logout', '/auth/status']);
  * `assertBootstrapAllowed` below is what keeps it from being a hole. */
 const KEYS_PATH = '/auth/keys';
 const TOKEN_PATH = '/auth/token';
+const PIN_PATH = '/auth/pin';
+const PIN_UNLOCK_PATH = '/auth/pin/unlock';
+
+/** 423 Locked, not 401.
+ *
+ * The credential is valid and only the second factor is missing. A 401 would
+ * send the SPA to the sign-in form (and `api.ts` redirects on 401), telling the
+ * operator their key is wrong when it is fine.
+ *
+ * An HTML navigation is let through to the app bundle instead: the visitor is
+ * already authenticated, so there is nothing to withhold, and the SPA renders
+ * the lock overlay off the 423 its first API call gets. That keeps the lock
+ * screen in the design system rather than as a second server-rendered page.
+ */
+function sendLocked(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) {
+    return next();
+  }
+  res.status(423).json({ error: 'Locked', pin: true });
+}
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.has(pathname) || pathname.startsWith('/internal/');
@@ -103,7 +124,10 @@ export interface AuthGate {
   allows: (req: IncomingMessage, method?: string, pathname?: string) => AuthDecision;
 }
 
-export type AuthDecision = 'ok' | 'unauthenticated' | 'forbidden';
+/** `locked` is distinct from `unauthenticated` on purpose: the credential is
+ * valid and only the PIN is missing, so the client shows a lock screen instead
+ * of throwing the operator back to the sign-in form. */
+export type AuthDecision = 'ok' | 'unauthenticated' | 'forbidden' | 'locked';
 
 /**
  * Guards the one moment this API can be called without a credential: minting
@@ -127,11 +151,59 @@ function assertBootstrapAllowed(req: Request, res: Response): boolean {
   return false;
 }
 
-export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthGate {
+export function buildAuthGate(
+  policy: AuthPolicy,
+  bindHost = '127.0.0.1',
+  pin = new PinLock(process.cwd()),
+): AuthGate {
   const limiter = new AuthFailureLimiter();
 
+  /** Paths a locked-but-authenticated browser may still reach.
+   *
+   * The unlock call itself and status, obviously — without them there is no way
+   * out of the lock.
+   *
+   * And **the built assets**, which is subtler and was a real bug: a locked
+   * browser doing a fresh page load gets `index.html` through (it is an HTML
+   * GET) but its `<script>` request carries `Accept: * /*`, which does not match
+   * the HTML branch in `sendLocked` and so was answered 423. The bundle never
+   * loaded and the page rendered *blank* — no lock screen, no error. The PIN
+   * gates data, not the app shell, and the visitor is key-authenticated before
+   * reaching here, so there is nothing in /assets to withhold from them. */
+  const pinExempt = (pathname: string) =>
+    pathname === PIN_UNLOCK_PATH ||
+    pathname === '/auth/status' ||
+    pathname === '/logout' ||
+    pathname.startsWith('/assets/');
+
+  /**
+   * THE ENFORCEMENT RULE.
+   *
+   * The PIN applies to credentials presented by **cookie** — i.e. a browser —
+   * and never to a bearer header. Without that distinction, switching a PIN on
+   * would 423 every CI and monitoring sender you have configured, which is a
+   * silent outage of the router's actual job.
+   */
+  const pinDecision = (
+    result: { source?: string },
+    req: Pick<Request, 'headers'>,
+  ): { locked: boolean; refresh?: string } => {
+    if (!pin.required || result.source !== 'cookie') return { locked: false };
+    const checked = pin.check(pinCookieFrom(req));
+    return { locked: !checked.unlocked, refresh: checked.refresh };
+  };
+
   const middleware: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
-    if (!policy.required || isPublic(req.path)) return next();
+    // A PIN can be configured with no keys at all (loopback use), so the lock
+    // is evaluated even when key auth is off. Public paths stay public.
+    if (isPublic(req.path)) return next();
+
+    if (!policy.required) {
+      const { locked, refresh } = pinDecision({ source: 'cookie' }, req);
+      if (locked && !pinExempt(req.path)) return sendLocked(req, res, next);
+      if (refresh) res.cookie(PIN_COOKIE, refresh, cookieOptions(req));
+      return next();
+    }
 
     const key = sourceKey(req);
     if (limiter.isBlocked(key)) {
@@ -152,6 +224,16 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
         });
         return;
       }
+      // An admin key presented as a BEARER token clears any PIN lockout. This
+      // is what makes the harsh global counter safe: the operator can always
+      // recover with curl and their token, so an attacker cannot lock them out
+      // of their own router.
+      if (result.source === 'bearer' && result.scope === 'admin') pin.clearLockout();
+
+      const { locked, refresh } = pinDecision(result, req);
+      if (locked && !pinExempt(req.path)) return sendLocked(req, res, next);
+      if (refresh) res.cookie(PIN_COOKIE, refresh, cookieOptions(req));
+
       req.authScope = result.scope;
       req.authKeyId = result.keyId;
       return next();
@@ -177,13 +259,75 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
   // out" control would be a dead button. `source`/`canRotate` are the same
   // kind of fact: they say which control the settings pane may offer, and a
   // rotate button that always 409s is worse than no button.
-  router.get('/auth/status', (_req, res) =>
+  router.get('/auth/status', (req, res) =>
     res.json({
       required: policy.required,
       source: policy.source,
       canManageKeys: policy.canManageKeys,
+      pinRequired: pin.required,
+      // Same class of fact as `required`: it says which control to render, and
+      // an attacker learns it from a 423 anyway.
+      pinUnlocked: pin.required ? pin.check(pinCookieFrom(req)).unlocked : true,
+      pinUpdatedAt: pin.updatedAt ?? null,
     }),
   );
+
+  /** Exchange the PIN for an unlock cookie. Reachable while locked — it is the
+   * only way out — and rate-limited globally rather than per source, since a
+   * per-IP counter is exactly what a distributed guess defeats. */
+  router.post(PIN_UNLOCK_PATH, (req, res) => {
+    if (!pin.required) {
+      res.status(409).json({ error: 'No PIN is set' });
+      return;
+    }
+    if (pin.lockedOut) {
+      res.setHeader('Retry-After', String(pin.retryAfterSeconds));
+      res.status(429).json({
+        error: 'Too many incorrect PINs. Wait, or present an admin key as a bearer token to clear it.',
+        retryAfterSeconds: pin.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { pin?: unknown };
+    const cookie = typeof body.pin === 'string' ? pin.unlock(body.pin) : undefined;
+    if (!cookie) {
+      logger.warn('Incorrect PIN', { source: sourceKey(req) });
+      res.status(401).json({
+        error: 'Incorrect PIN',
+        ...(pin.lockedOut ? { retryAfterSeconds: pin.retryAfterSeconds } : {}),
+      });
+      return;
+    }
+
+    res.cookie(PIN_COOKIE, cookie, cookieOptions(req));
+    res.json({ unlocked: true });
+  });
+
+  /** Set or replace the PIN. Admin only — it is reached through the normal gate,
+   * so a webhook-scoped key is already 403 by `scopeAllows`. */
+  router.post(PIN_PATH, (req, res) => {
+    const body = (req.body ?? {}) as { pin?: unknown };
+    if (typeof body.pin !== 'string' || !/^\d{6}$/.test(body.pin)) {
+      res.status(400).json({ error: 'PIN must be exactly 6 digits' });
+      return;
+    }
+    pin.set(body.pin);
+    // Setting the PIN rotates the unlock secret, so the caller's own session is
+    // now locked too. Hand them a fresh unlock rather than making them
+    // immediately type what they just chose.
+    const cookie = pin.unlock(body.pin);
+    if (cookie) res.cookie(PIN_COOKIE, cookie, cookieOptions(req));
+    logger.info('UI PIN set', { source: sourceKey(req) });
+    res.status(201).json({ pinRequired: true });
+  });
+
+  router.delete(PIN_PATH, (req, res) => {
+    pin.clear();
+    logger.warn('UI PIN removed', { source: sourceKey(req) });
+    res.clearCookie(PIN_COOKIE, { ...cookieOptions(req), maxAge: undefined });
+    res.status(204).end();
+  });
 
   const envManaged = (res: Response): boolean => {
     if (policy.canManageKeys) return false;
@@ -321,7 +465,13 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
   const allows = (req: IncomingMessage, method = 'GET', pathname = '/'): AuthDecision => {
     const result = policy.authenticate(req);
     if (!result.ok) return 'unauthenticated';
-    return scopeAllows(result.scope ?? 'admin', method, pathname) ? 'ok' : 'forbidden';
+    if (!scopeAllows(result.scope ?? 'admin', method, pathname)) return 'forbidden';
+    // The terminal is the most sensitive surface there is, so the PIN covers it
+    // by the same cookie-means-browser rule the REST gate uses.
+    if (pin.required && result.source === 'cookie' && !pin.check(pinCookieFrom(req)).unlocked) {
+      return 'locked';
+    }
+    return 'ok';
   };
 
   return { middleware, router, allows };
