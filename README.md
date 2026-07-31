@@ -117,6 +117,14 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > A token is defence in depth, not a substitute for an authenticating proxy. If
 > you publish this over a tunnel, put an identity layer (e.g. Cloudflare Access)
 > in front of the whole hostname as well.
+>
+> **Behind a tunnel, a loopback source address means nothing.** `cloudflared`
+> connects from localhost, so every request through it looks local. The router
+> detects proxy headers (`CF-Connecting-IP`, `X-Forwarded-For`, …) and, once it
+> has seen one, refuses both *creating the first key* and *disabling
+> authentication* — even from localhost — for the rest of the process. If you
+> genuinely need to do either, stop the tunnel, or move
+> `~/.agent-session-router/auth.json` aside and restart.
 
 Requires:
 - Node.js 20+

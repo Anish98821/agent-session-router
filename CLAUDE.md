@@ -328,6 +328,52 @@ while `scrollWidth === innerWidth`** — the page did not scroll sideways, so th
 usual overflow check saw nothing. It stacks below `sm` now. When checking a new
 layout, look at it as well as measuring it.
 
+### A loopback socket does NOT prove the caller is local (tunnels)
+
+`lib/net.ts`: `arrivedViaProxy` / `isLocalRequest`.
+
+`cloudflared` connects to the router **from localhost**, so every request that
+arrives through a tunnel has `socket.remoteAddress === '127.0.0.1'` — including
+one from the other side of the world. Two guards were written assuming a
+loopback socket meant the operator was at the keyboard, and a tunnel silently
+defeated both:
+
+1. `assertBootstrapAllowed` — "the first key can only be minted from this
+   machine".
+2. `DELETE /auth/token` — refused only when `bindHost` is non-loopback, which
+   behind a tunnel it never is.
+
+Chained, they took a router from secured to **one unauthenticated POST from
+anywhere away from an admin key**, which on this API is a shell. Dormant while a
+key exists; live the moment auth is switched off or `auth.json` is lost.
+
+**The asymmetry that makes trusting proxy headers correct here:** using
+`CF-Connecting-IP` / `X-Forwarded-For` / … to **deny** is sound even though
+using them to **allow** is not. They are client-settable, so a forged one can
+only ever cause a *refusal*, never an escalation. This is the exact mirror of
+`sourceKey()` in `lib/auth.ts`, which refuses to key rate limits on
+`X-Forwarded-For` precisely because that would be trusting the header to
+*permit* something. **The two rules look contradictory and are not — do not
+unify them.**
+
+**The sticky `exposed` flag** is the other half. A header check only sees the
+request in front of it, and a request from the operator's own browser genuinely
+*is* local even while a tunnel publishes the same port to the world. So once any
+request has arrived through a proxy, the gate treats the router as exposed for
+the rest of the process and refuses both operations even from loopback. It is
+deliberately **not** configuration — a flag the operator must remember to set is
+insecure by omission, the same reasoning that put the `workDir` allowlist in the
+core rather than in each adapter's `preflight`. It lives in the `buildAuthGate`
+closure, not at module level, so it cannot leak between tests.
+
+Known false positive, documented rather than hidden: a legitimate local reverse
+proxy makes "turn off authentication" unavailable from the UI. That is the safe
+direction, and it is recoverable by moving `auth.json` aside by hand.
+
+`test/unit/tunnelExposure.test.ts` pins all of it, and was verified to fail (3
+tests, including minting an admin key through a simulated tunnel) against the
+old socket-only check.
+
 ### The web UI PIN is a SECOND factor, and the arithmetic is why
 
 `lib/pinLock.ts`. Six digits is 10^6 — about 20 bits. Against one source and

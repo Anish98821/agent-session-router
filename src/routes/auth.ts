@@ -5,7 +5,7 @@ import { AUTH_COOKIE, AuthFailureLimiter, PIN_COOKIE, pinCookieFrom, sourceKey }
 import { PinLock } from '../lib/pinLock.js';
 import { scopeAllows, type AuthPolicy } from '../lib/authPolicy.js';
 import { KEY_SCOPES, type KeyScope } from '../lib/tokenStore.js';
-import { isLoopbackHost } from '../lib/net.js';
+import { arrivedViaProxy, isLocalRequest, isLoopbackHost } from '../lib/net.js';
 import { logger } from '../lib/logger.js';
 
 declare global {
@@ -131,22 +131,31 @@ export type AuthDecision = 'ok' | 'unauthenticated' | 'forbidden' | 'locked';
 
 /**
  * Guards the one moment this API can be called without a credential: minting
- * the *first* token, when none is configured.
+ * the *first* key, when none is configured.
  *
- * It is not a hole today — reaching the UI unauthenticated already requires
- * being on this machine, because index.ts exits 1 on a non-loopback bind with
- * no token, and anything on this machine can already spawn an agent with Bash.
- * But that is a property of a check in a different file. Asserting it here
- * means the bootstrap stays closed even if that one is ever relaxed.
+ * `isLocalRequest` rather than a bare loopback check on the socket, because
+ * `cloudflared` connects **from localhost** — so behind a tunnel every request
+ * on earth has a loopback socket address. With the naive check, a router whose
+ * auth was switched off (or whose auth.json was lost) was one unauthenticated
+ * POST from anywhere away from an admin key, i.e. a shell on the machine.
+ *
+ * `exposed` is the sticky half of that: a header check only sees the request in
+ * front of it, and a request genuinely from the operator's own browser IS local
+ * even while a tunnel is up and publishing the same port. So once *any* request
+ * has arrived through a proxy, this router is treated as exposed for the rest
+ * of the process and the bootstrap is refused even from loopback.
  */
-function assertBootstrapAllowed(req: Request, res: Response): boolean {
-  const remote = req.socket.remoteAddress ?? '';
-  if (isLoopbackHost(remote)) return true;
-  logger.warn('Refused off-machine attempt to mint the first operator token', { source: remote });
+function assertBootstrapAllowed(req: Request, res: Response, exposed: boolean): boolean {
+  if (isLocalRequest(req) && !exposed) return true;
+  logger.warn('Refused off-machine attempt to mint the first operator key', {
+    source: req.socket.remoteAddress ?? '',
+    viaProxy: arrivedViaProxy(req),
+    routerExposed: exposed,
+  });
   res.status(403).json({
     error:
-      'The first operator token can only be created from this machine. ' +
-      'Set ROUTER_AUTH_TOKEN / --auth-token instead.',
+      'The first key can only be created from this machine, and this router has been reached ' +
+      'through a proxy or tunnel. Set ROUTER_AUTH_TOKEN / --auth-token instead.',
   });
   return false;
 }
@@ -157,6 +166,15 @@ export function buildAuthGate(
   pin = new PinLock(process.cwd()),
 ): AuthGate {
   const limiter = new AuthFailureLimiter();
+
+  /** Has this router ever been reached through a proxy or tunnel?
+   *
+   * Sticky for the life of the process, and deliberately **not** configuration:
+   * a flag the operator has to remember to set is insecure by omission — the
+   * same reasoning that put the workDir allowlist in the core rather than in
+   * each adapter's `preflight`. Kept in this closure rather than at module
+   * level so it cannot leak between tests. */
+  let exposed = false;
 
   /** Paths a locked-but-authenticated browser may still reach.
    *
@@ -194,6 +212,16 @@ export function buildAuthGate(
   };
 
   const middleware: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+    // Noted for EVERY request, before any early return: /health is exactly the
+    // path a tunnel's own probe hits first, and it is public.
+    if (!exposed && arrivedViaProxy(req)) {
+      exposed = true;
+      logger.warn(
+        'Request arrived through a proxy or tunnel — treating this router as publicly exposed. ' +
+          'Creating the first key and disabling authentication are now refused.',
+      );
+    }
+
     // A PIN can be configured with no keys at all (loopback use), so the lock
     // is evaluated even when key auth is off. Public paths stay public.
     if (isPublic(req.path)) return next();
@@ -352,7 +380,7 @@ export function buildAuthGate(
    * loopback-gated. */
   router.post(KEYS_PATH, (req, res) => {
     if (envManaged(res)) return;
-    if (!policy.required && !assertBootstrapAllowed(req, res)) return;
+    if (!policy.required && !assertBootstrapAllowed(req, res, exposed)) return;
 
     const body = (req.body ?? {}) as { name?: unknown; scope?: unknown };
     const name = typeof body.name === 'string' ? body.name.slice(0, 80) : '';
@@ -404,10 +432,17 @@ export function buildAuthGate(
    * to be switched off at runtime would route straight around that. */
   router.delete(TOKEN_PATH, (req, res) => {
     if (envManaged(res)) return;
-    if (!isLoopbackHost(bindHost)) {
+    // Two ways to be reachable off-machine, and the second is the one a tunnel
+    // creates: bindHost stays 127.0.0.1 while cloudflared publishes the port to
+    // the internet. Without the `exposed` half, an operator could switch auth
+    // off from their own browser on a router the whole world can reach.
+    if (!isLoopbackHost(bindHost) || exposed || arrivedViaProxy(req)) {
       res.status(409).json({
-        error: `Refusing to disable authentication while bound to ${bindHost}. ` +
-          'This router would be reachable off-machine with no credential.',
+        error: !isLoopbackHost(bindHost)
+          ? `Refusing to disable authentication while bound to ${bindHost}. ` +
+            'This router would be reachable off-machine with no credential.'
+          : 'Refusing to disable authentication: this router has been reached through a proxy ' +
+            'or tunnel, so it is not only reachable from this machine.',
       });
       return;
     }
