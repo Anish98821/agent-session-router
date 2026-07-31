@@ -90,14 +90,19 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > monitoring senders need it too. Without a token set, the router **refuses to
 > start** on a non-loopback interface rather than warning and continuing.
 >
-> **Or generate one from the web UI** (Settings, or `⌘K` → "Settings and access
-> token") and rotate it there whenever you need to. A UI-generated token is
-> stored **hashed** in `ROUTER_DATA_DIR` and survives restarts; the plaintext is
-> shown exactly once, because the router keeps no copy of it. Rotating
-> invalidates the old token everywhere at once — every browser, every webhook
-> sender, every open terminal — while keeping the browser that rotated it signed
-> in. If `ROUTER_AUTH_TOKEN` is set, it wins and the UI refuses to rotate: the
-> deployment owns that secret, not the app.
+> **Or manage keys from the web UI** (Settings, or `⌘K` → "Settings and access
+> keys"): create as many named keys as you like and revoke them one at a time.
+> Keys are stored **hashed** in `ROUTER_DATA_DIR` and survive restarts; a key's
+> value is shown exactly once, because the router keeps no copy of it.
+>
+> Each key has a **scope**. `admin` is everything; `webhook` can post an event
+> to a session and nothing else — no session list, no filesystem, **no
+> terminal**. Give CI a `webhook` key: with a single shared token, a leaked CI
+> credential is an interactive shell on your machine, and with a scoped one it
+> can only send your agent a message.
+>
+> If `ROUTER_AUTH_TOKEN` is set it wins, and the UI refuses to manage keys at
+> all — the deployment owns that secret, not the app.
 >
 > A token is defence in depth, not a substitute for an authenticating proxy. If
 > you publish this over a tunnel, put an identity layer (e.g. Cloudflare Access)
@@ -119,9 +124,11 @@ Requires:
 - `DELETE /sessions/:id` — stops the session, `204`.
 - `POST /webhooks/:sessionId` — `{ content: string, callback_url?: string, meta?: object }` → `202` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address.
 - `GET /sessions/:id/events` — recent events/replies for that session (useful when you didn't pass a `callback_url`).
-- `GET /auth/status` — `{ required, source: 'env' | 'stored' | 'none', canRotate, createdAt }`. Public, so the UI can render before it has a credential. Never returns the token or its hash.
-- `POST /auth/token` — generates the first token, or rotates the current one → `201` with `{ token, createdAt, rotated }`. **The only time the plaintext is returned.** Re-issues the caller's cookie so rotating doesn't sign you out. `409` if `ROUTER_AUTH_TOKEN` owns the token, `403` if minting the *first* token from off-machine, `401` once a token exists and you don't present it.
-- `DELETE /auth/token` — turns authentication off, `204`. `409` if the token is env-managed or the router is bound to a non-loopback address.
+- `GET /auth/status` — `{ required, source: 'env' | 'stored' | 'none', canManageKeys }`. Public, so the UI can render before it has a credential. Never returns a key or its hash.
+- `GET /auth/keys` — `{ keys, currentKeyId }`. Hashes are never included; `currentKeyId` marks the key the caller is using.
+- `POST /auth/keys` — `{ name, scope: 'admin' | 'webhook' }` → `201` with `{ token, key }`. **The only time a key's plaintext is returned.** `400` on an unknown scope, `409` if `ROUTER_AUTH_TOKEN` owns access, `403` if creating the *first* key from off-machine.
+- `DELETE /auth/keys/:id` — revokes one key, `204`. Every other key keeps working. `409` on the last admin key (create another first, or turn auth off), `404` if unknown.
+- `DELETE /auth/token` — turns authentication off entirely, `204`. `409` if access is env-managed or the router is bound to a non-loopback address.
 
 ## How the Claude adapter works
 

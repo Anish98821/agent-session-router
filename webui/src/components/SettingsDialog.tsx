@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Copy, KeyRound, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { authStatus, clearToken, rotateToken } from '@/api';
-import type { AuthStatus } from '@/api';
+import { authStatus, clearToken, createKey, listKeys, revokeKey } from '@/api';
+import type { ApiKey, AuthStatus, KeyScope } from '@/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,21 +18,34 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { formatRelative } from '@/lib/paths';
 
 /**
- * Operator-token management.
+ * API key management.
  *
- * The plaintext token exists in this component and nowhere else: the server
- * keeps only a hash and returns the secret exactly once, from the rotate call.
- * So the reveal is deliberately one-shot — closing the dialog drops it, and
- * there is no "show current token" control to add later, because the router
- * genuinely cannot answer that.
+ * A created key's plaintext exists in this component and nowhere else: the
+ * server keeps only a hash and returns the secret exactly once. So the reveal
+ * is one-shot by construction, and there is no "show key" control to add later
+ * — the router genuinely cannot answer that.
  */
+
+const SCOPE_COPY: Record<KeyScope, string> = {
+  admin: 'Full access — sessions, terminal, filesystem, keys.',
+  webhook: 'Can only post events to a session. No terminal, no session list.',
+};
+
 export function SettingsDialog({
   open,
   onClose,
@@ -44,31 +57,85 @@ export function SettingsDialog({
   onAuthChanged: (status: AuthStatus) => void;
 }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [freshToken, setFreshToken] = useState<string | null>(null);
+  const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [currentKeyId, setCurrentKeyId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [scope, setScope] = useState<KeyScope>('admin');
+  const [fresh, setFresh] = useState<{ token: string; key: ApiKey } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [pendingRevoke, setPendingRevoke] = useState<ApiKey | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  // Re-read on every open rather than trusting a cached value: the token may
-  // have been changed from another tab, or from the CLI on a restart.
+  /**
+   * Held in a ref so `refresh` has a STABLE identity.
+   *
+   * Without this the reset-on-open effect below depends on a callback whose
+   * identity changes on every parent render (App passes an inline lambda), so
+   * it re-fires mid-flow and wipes `fresh` — the one-shot key reveal —
+   * *immediately after creating a key*. Observed live: the key was created and
+   * its value was gone before it could be copied, which for a secret shown
+   * exactly once means it is simply lost.
+   *
+   * Same bug class as the old innerHTML rebuilds that ate the composer's text.
+   * Keeping the ref makes this component immune to how the caller memoises.
+   */
+  const onAuthChangedRef = useRef(onAuthChanged);
+  useEffect(() => {
+    onAuthChangedRef.current = onAuthChanged;
+  });
+
+  const refresh = useCallback(async () => {
+    const next = await authStatus();
+    setStatus(next);
+    onAuthChangedRef.current(next);
+    if (next.canManageKeys && next.required) {
+      const listed = await listKeys();
+      setKeys(listed.keys);
+      setCurrentKeyId(listed.currentKeyId);
+    } else {
+      setKeys([]);
+      setCurrentKeyId(null);
+    }
+  }, []);
+
+  // Re-read on every open rather than trusting a cached value: keys may have
+  // been changed from another tab, or from the CLI on a restart.
   useEffect(() => {
     if (!open) return;
-    setFreshToken(null);
+    setFresh(null);
     setCopied(false);
-    authStatus().then(setStatus, () => setStatus(null));
-  }, [open]);
+    setName('');
+    setScope('admin');
+    refresh().catch(() => setStatus(null));
+  }, [open, refresh]);
 
-  async function applyRotate() {
+  async function copy(token: string) {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopied(true);
+      toast.success('Key copied');
+    } catch {
+      // Clipboard API is unavailable outside secure contexts — the field is
+      // already selected, so Ctrl/Cmd+C still works.
+      document.querySelector<HTMLInputElement>('#fresh-token')?.select();
+      toast.info('Press Ctrl/Cmd+C to copy the selected key');
+    }
+  }
+
+  async function onCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
     setBusy(true);
     try {
-      const result = await rotateToken();
-      setFreshToken(result.token);
+      const created = await createKey(name, scope);
+      setFresh(created);
       setCopied(false);
-      const next = await authStatus();
-      setStatus(next);
-      onAuthChanged(next);
-      toast.success(result.rotated ? 'Token rotated' : 'Token created');
+      setName('');
+      // Copy immediately: this is the only moment the value exists, and making
+      // the operator reach for it is how it gets lost.
+      await copy(created.token);
+      await refresh();
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -76,121 +143,238 @@ export function SettingsDialog({
     }
   }
 
-  async function applyClear() {
+  async function onRevoke(key: ApiKey) {
+    setBusy(true);
+    try {
+      await revokeKey(key.id);
+      if (fresh?.key.id === key.id) setFresh(null);
+      toast.success(`Key "${key.name}" revoked`);
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+      setPendingRevoke(null);
+    }
+  }
+
+  async function onClearAll() {
     setBusy(true);
     try {
       await clearToken();
-      setFreshToken(null);
-      const next = await authStatus();
-      setStatus(next);
-      onAuthChanged(next);
+      setFresh(null);
       toast.success('Authentication turned off');
+      await refresh();
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function copy() {
-    if (!freshToken) return;
-    try {
-      await navigator.clipboard.writeText(freshToken);
-      setCopied(true);
-      toast.success('Token copied');
-    } catch {
-      // Clipboard API is unavailable outside secure contexts — select the
-      // field so it can still be copied by hand.
-      document.querySelector<HTMLInputElement>('#fresh-token')?.select();
-      toast.info('Press Ctrl/Cmd+C to copy the selected token');
+      setConfirmClear(false);
     }
   }
 
   const envManaged = status?.source === 'env';
+  const adminCount = keys.filter((k) => k.scope === 'admin').length;
 
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Settings</DialogTitle>
+            <DialogTitle>Access keys</DialogTitle>
             <DialogDescription className="font-sans">
-              The access token every request, the web UI and the terminal socket must present.
+              Every request, the web UI and the terminal socket must present one of these.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <p className="label-eyebrow text-muted-foreground">Access token</p>
-              <p className="font-sans text-sm leading-relaxed text-muted-foreground">
-                {status === null
-                  ? 'Checking…'
-                  : envManaged
-                    ? 'Set by ROUTER_AUTH_TOKEN / --auth-token. Change it where it is configured — this router will not override a token its deployment chose.'
-                    : status.required
-                      ? `Active since ${new Date(status.createdAt ?? '').toLocaleString()}. Rotating invalidates it everywhere: every browser, every CI webhook sender, every terminal.`
-                      : 'No token is set, so anything on this machine can spawn agents, browse the filesystem and drive a live terminal. Generating one is required before binding a non-loopback address.'}
-              </p>
-            </div>
+          {envManaged ? (
+            <p className="font-sans text-sm leading-relaxed text-muted-foreground">
+              Access is controlled by <span className="font-mono">ROUTER_AUTH_TOKEN</span> /{' '}
+              <span className="font-mono">--auth-token</span>. Change it where it is configured —
+              this router will not override a credential its deployment chose.
+            </p>
+          ) : (
+            <div className="space-y-5">
+              {/* The one and only time a key's value is visible. */}
+              {fresh && (
+                <div className="space-y-1.5 rounded-md border border-border p-3">
+                  <p className="label-eyebrow text-muted-foreground">
+                    Copy “{fresh.key.name}” now
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      id="fresh-token"
+                      readOnly
+                      value={fresh.token}
+                      autoFocus
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="text-xs"
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={() => void copy(fresh.token)}
+                      className="shrink-0 gap-1.5"
+                    >
+                      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                      {copied ? 'Copied' : 'Copy'}
+                    </Button>
+                  </div>
+                  <p className="font-sans text-xs leading-relaxed text-muted-foreground">
+                    Copied to your clipboard. This is the only time it is shown — the router stores
+                    a hash, not the key.
+                  </p>
+                </div>
+              )}
 
-            {/* The one and only time the plaintext is visible. */}
-            {freshToken && (
-              <div className="space-y-1.5 rounded-md border border-border p-3">
-                <p className="label-eyebrow text-muted-foreground">Copy it now</p>
-                <div className="flex gap-2">
-                  <Input id="fresh-token" readOnly value={freshToken} className="text-xs" />
-                  <Button variant="outline" size="icon" onClick={copy} aria-label="Copy token">
-                    {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                  </Button>
+              {status?.required && (
+                <div className="space-y-1.5">
+                  <p className="label-eyebrow text-muted-foreground">
+                    {keys.length} key{keys.length === 1 ? '' : 's'}
+                  </p>
+                  <ul className="divide-y divide-border rounded-md border border-border">
+                    {keys.map((key) => {
+                      const isCurrent = key.id === currentKeyId;
+                      const isLastAdmin = key.scope === 'admin' && adminCount === 1;
+                      return (
+                        <li
+                          key={key.id}
+                          className="flex items-center gap-3 px-3 py-2.5 max-sm:flex-wrap"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-sm">{key.name}</span>
+                              {isCurrent && (
+                                <span className="shrink-0 rounded border border-border px-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                                  this browser
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                              <span>{key.scope}</span>
+                              <span aria-hidden>·</span>
+                              <span>asr_{key.id}…</span>
+                              <span aria-hidden>·</span>
+                              <span>
+                                {key.lastUsedAt
+                                  ? `used ${formatRelative(key.lastUsedAt)}`
+                                  : 'never used'}
+                              </span>
+                            </div>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 shrink-0 text-muted-foreground"
+                            disabled={busy || isLastAdmin}
+                            onClick={() => setPendingRevoke(key)}
+                            aria-label={
+                              isLastAdmin
+                                ? `Cannot revoke ${key.name} — it is the last admin key`
+                                : `Revoke ${key.name}`
+                            }
+                            title={
+                              isLastAdmin
+                                ? 'The last admin key cannot be revoked — create another first.'
+                                : undefined
+                            }
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              <form onSubmit={onCreate} className="space-y-3">
+                <p className="label-eyebrow text-muted-foreground">
+                  {status?.required ? 'New key' : 'Create the first key'}
+                </p>
+                {!status?.required && (
+                  <p className="font-sans text-sm leading-relaxed text-muted-foreground">
+                    Nothing is set, so anything on this machine can spawn agents, browse the
+                    filesystem and drive a live terminal. A key is required before binding a
+                    non-loopback address.
+                  </p>
+                )}
+                <div className="flex gap-2 max-sm:flex-col">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Label htmlFor="key-name">Name</Label>
+                    <Input
+                      id="key-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="github-actions"
+                      maxLength={80}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:w-44">
+                    <Label htmlFor="key-scope">Scope</Label>
+                    <Select value={scope} onValueChange={(v) => setScope(v as KeyScope)}>
+                      <SelectTrigger id="key-scope" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="admin">admin</SelectItem>
+                        <SelectItem value="webhook">webhook</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
                 <p className="font-sans text-xs leading-relaxed text-muted-foreground">
-                  This is the only time it is shown — the router stores a hash, not the token. Your
-                  own session has already been updated; other clients need the new value.
+                  {SCOPE_COPY[scope]}
                 </p>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 sm:justify-between">
-            {status?.canRotate && status.required ? (
-              <Button
-                variant="ghost"
-                onClick={() => setConfirmClear(true)}
-                disabled={busy}
-                className="text-muted-foreground"
-              >
-                Turn off
-              </Button>
-            ) : (
-              <span />
-            )}
-            <Button
-              onClick={() => (status?.required ? setConfirmRotate(true) : void applyRotate())}
-              disabled={busy || !status?.canRotate}
-              className="gap-1.5"
-            >
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <KeyRound className="size-3.5" />}
-              {status?.required ? 'Rotate token' : 'Generate token'}
-            </Button>
-          </DialogFooter>
+                <div className="flex items-center justify-between gap-2">
+                  {status?.required ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setConfirmClear(true)}
+                      disabled={busy}
+                      className="text-muted-foreground"
+                    >
+                      Turn off
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
+                  <Button type="submit" disabled={busy} className="gap-1.5">
+                    {busy ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="size-3.5" />
+                    )}
+                    Create key
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
-      {/* Rotation is destructive to every other client, so it gets the same
-          guard as deleting a session — and the confirm says what breaks. */}
-      <AlertDialog open={confirmRotate} onOpenChange={setConfirmRotate}>
+      <AlertDialog
+        open={pendingRevoke !== null}
+        onOpenChange={(next) => !next && setPendingRevoke(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Rotate the access token?</AlertDialogTitle>
+            <AlertDialogTitle>Revoke “{pendingRevoke?.name}”?</AlertDialogTitle>
             <AlertDialogDescription className="font-sans">
-              The current token stops working immediately. Anything holding it — other browsers,
-              CI or monitoring senders posting to <span className="font-mono">/webhooks</span>, open
-              terminals — is locked out until you give it the new one. This browser stays signed in.
+              {pendingRevoke?.id === currentKeyId
+                ? 'This is the key this browser is signed in with — you will be signed out immediately. Other keys keep working.'
+                : 'Anything using this key stops working immediately. Every other key is unaffected.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep current token</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void applyRotate()}>Rotate token</AlertDialogAction>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => pendingRevoke && void onRevoke(pendingRevoke)}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Revoke
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -200,7 +384,7 @@ export function SettingsDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Turn off authentication?</AlertDialogTitle>
             <AlertDialogDescription className="font-sans">
-              Every request to this router will be accepted without a credential — including
+              Every key is deleted and every request is accepted without a credential — including
               spawning agents, browsing the filesystem and attaching a terminal. Only do this on a
               machine you are the sole user of.
             </AlertDialogDescription>
@@ -208,7 +392,7 @@ export function SettingsDialog({
           <AlertDialogFooter>
             <AlertDialogCancel>Keep it on</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => void applyClear()}
+              onClick={() => void onClearAll()}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Turn off

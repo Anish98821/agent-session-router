@@ -130,11 +130,11 @@ export function CommandPalette({
             Copy endpoint for the open session
           </CommandItem>
           <CommandItem
-            value="settings access token rotate auth secret"
+            value="settings access keys api key revoke rotate auth secret token"
             onSelect={() => run(onOpenSettings)}
           >
             <Settings />
-            Settings and access token
+            Settings and access keys
           </CommandItem>
           <CommandItem value="theme dark light toggle" onSelect={() => run(toggle)}>
             {theme === 'dark' ? <Sun /> : <Moon />}

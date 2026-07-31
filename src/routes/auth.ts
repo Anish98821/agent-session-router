@@ -2,9 +2,21 @@ import type { IncomingMessage } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express, { Router } from 'express';
 import { AUTH_COOKIE, AuthFailureLimiter, sourceKey } from '../lib/auth.js';
-import type { AuthPolicy } from '../lib/authPolicy.js';
+import { scopeAllows, type AuthPolicy } from '../lib/authPolicy.js';
+import { KEY_SCOPES, type KeyScope } from '../lib/tokenStore.js';
 import { isLoopbackHost } from '../lib/net.js';
 import { logger } from '../lib/logger.js';
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      /** Set by the auth gate once a request is authenticated. */
+      authScope?: KeyScope;
+      authKeyId?: string;
+    }
+  }
+}
 
 /** Paths reachable without a credential.
  *
@@ -19,11 +31,12 @@ import { logger } from '../lib/logger.js';
  */
 const PUBLIC_PATHS = new Set(['/health', '/login', '/logout', '/auth/status']);
 
-/** Deliberately NOT public: `POST /auth/token` rotates the operator secret, so
- * once a token exists the middleware must demand it like any other route. When
- * no token exists yet the middleware short-circuits on `!policy.required` and
- * the route is reachable — that is the bootstrap, and `assertBootstrapAllowed`
- * below is what keeps it from being a hole. */
+/** Deliberately NOT public: these manage the credentials themselves, so once
+ * any key exists the middleware must demand one like any other route. With no
+ * key configured the middleware short-circuits on `!policy.required` and
+ * `POST /auth/keys` is reachable — that is the bootstrap, and
+ * `assertBootstrapAllowed` below is what keeps it from being a hole. */
+const KEYS_PATH = '/auth/keys';
 const TOKEN_PATH = '/auth/token';
 
 function isPublic(pathname: string): boolean {
@@ -81,9 +94,16 @@ export interface AuthGate {
   middleware: RequestHandler;
   router: Router;
   /** The same check the Express stack uses, exposed for the WebSocket upgrade
-   * handler — one implementation, two call sites, so they cannot drift. */
-  allows: (req: IncomingMessage) => boolean;
+   * handler — one implementation, two call sites, so they cannot drift.
+   *
+   * Returns a *reason*, not a boolean, because "authenticated but the wrong
+   * scope" and "not authenticated" are different answers: the first is a 403
+   * and the second a 401, and collapsing them would tell a CI operator holding
+   * a webhook key that their token is invalid when it is merely narrow. */
+  allows: (req: IncomingMessage, method?: string, pathname?: string) => AuthDecision;
 }
+
+export type AuthDecision = 'ok' | 'unauthenticated' | 'forbidden';
 
 /**
  * Guards the one moment this API can be called without a credential: minting
@@ -120,8 +140,20 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
       return;
     }
 
-    if (policy.authenticates(req)) {
+    const result = policy.authenticate(req);
+    if (result.ok) {
       limiter.recordSuccess(key);
+      // Scope is checked here rather than per-route so a new route is covered
+      // by default. A route that needs to be reachable by a narrow key has to
+      // say so in `scopeAllows`, which is the safe direction to be wrong in.
+      if (!scopeAllows(result.scope ?? 'admin', req.method, req.path)) {
+        res.status(403).json({
+          error: `This key is scoped to ${result.scope} and cannot access ${req.method} ${req.path}`,
+        });
+        return;
+      }
+      req.authScope = result.scope;
+      req.authKeyId = result.keyId;
       return next();
     }
 
@@ -149,46 +181,85 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
     res.json({
       required: policy.required,
       source: policy.source,
-      canRotate: policy.canRotate,
-      createdAt: policy.createdAt ?? null,
+      canManageKeys: policy.canManageKeys,
     }),
   );
 
-  /** Generate the first token, or rotate an existing one.
-   *
-   * Rotation invalidates every other credential in existence — that is the
-   * point of the button — so the caller's own cookie is re-issued in the same
-   * response. Without that, rotating from the browser would sign the operator
-   * out on the very next request. */
-  router.post(TOKEN_PATH, (req, res) => {
-    if (!policy.canRotate) {
+  const envManaged = (res: Response): boolean => {
+    if (policy.canManageKeys) return false;
+    res.status(409).json({
+      error:
+        'Access is controlled by ROUTER_AUTH_TOKEN / --auth-token. ' +
+        'Change it where it is configured, or unset it to manage keys here.',
+    });
+    return true;
+  };
+
+  /** The keys, never their hashes. `currentKeyId` is what lets the UI mark the
+   * row the caller is using — revoking that one signs them out, and a table
+   * that doesn't say which is which invites exactly that mistake. */
+  router.get(KEYS_PATH, (req, res) => {
+    if (envManaged(res)) return;
+    res.json({ keys: policy.listKeys(), currentKeyId: req.authKeyId ?? null });
+  });
+
+  /** Create a key. Also the bootstrap: with no auth configured this is
+   * reachable because the middleware short-circuits, which is why it is
+   * loopback-gated. */
+  router.post(KEYS_PATH, (req, res) => {
+    if (envManaged(res)) return;
+    if (!policy.required && !assertBootstrapAllowed(req, res)) return;
+
+    const body = (req.body ?? {}) as { name?: unknown; scope?: unknown };
+    const name = typeof body.name === 'string' ? body.name.slice(0, 80) : '';
+    const scope = body.scope as KeyScope;
+    if (!KEY_SCOPES.includes(scope)) {
+      res.status(400).json({ error: `scope must be one of ${KEY_SCOPES.join(', ')}` });
+      return;
+    }
+
+    const bootstrapping = !policy.required;
+    const { token, key } = policy.createKey(name, scope);
+
+    // Only when creating the FIRST key from a browser with no credential yet:
+    // otherwise an admin creating a narrow webhook key would have their own
+    // session silently downgraded to that key's scope.
+    if (bootstrapping) res.cookie(AUTH_COOKIE, token, cookieOptions(req));
+
+    logger.info('API key created', { name: key.name, scope: key.scope, id: key.id });
+    // The only time the plaintext leaves the server. Nothing stores it.
+    res.status(201).json({ token, key });
+  });
+
+  router.delete(`${KEYS_PATH}/:id`, (req, res) => {
+    if (envManaged(res)) return;
+    const { id } = req.params;
+
+    // Refusing this is what keeps auth from becoming unmanageable without
+    // hand-deleting auth.json. Turning auth off entirely stays separate and
+    // explicit.
+    if (policy.isLastAdminKey(id)) {
       res.status(409).json({
         error:
-          'The operator token is set by ROUTER_AUTH_TOKEN / --auth-token. ' +
-          'Change it where it is configured, or unset it to manage the token here.',
+          'This is the last admin key — revoking it would leave no way to manage this router. ' +
+          'Create another admin key first, or turn authentication off.',
       });
       return;
     }
-    if (!policy.required && !assertBootstrapAllowed(req, res)) return;
 
-    const rotated = policy.required;
-    const { token: fresh, createdAt } = policy.rotate();
-    res.cookie(AUTH_COOKIE, fresh, cookieOptions(req));
-    logger.info(rotated ? 'Operator token rotated' : 'Operator token created', {
-      source: sourceKey(req),
-    });
-    // The only time the plaintext leaves the server. Nothing stores it.
-    res.status(201).json({ token: fresh, createdAt, rotated });
+    if (!policy.revokeKey(id)) {
+      res.status(404).json({ error: `No key ${id}` });
+      return;
+    }
+    logger.info('API key revoked', { id, source: sourceKey(req) });
+    res.status(204).end();
   });
 
   /** Turn auth off again. Refused unless the router is bound to loopback:
    * index.ts refuses to *start* unauthenticated off-machine, and allowing it
    * to be switched off at runtime would route straight around that. */
   router.delete(TOKEN_PATH, (req, res) => {
-    if (!policy.canRotate) {
-      res.status(409).json({ error: 'The operator token is set by ROUTER_AUTH_TOKEN / --auth-token.' });
-      return;
-    }
+    if (envManaged(res)) return;
     if (!isLoopbackHost(bindHost)) {
       res.status(409).json({
         error: `Refusing to disable authentication while bound to ${bindHost}. ` +
@@ -197,7 +268,7 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
       return;
     }
     policy.disable();
-    logger.warn('Operator token removed — authentication is now off', { source: sourceKey(req) });
+    logger.warn('All API keys removed — authentication is now off', { source: sourceKey(req) });
     res.clearCookie(AUTH_COOKIE, { ...cookieOptions(req), maxAge: undefined });
     res.status(204).end();
   });
@@ -243,7 +314,15 @@ export function buildAuthGate(policy: AuthPolicy, bindHost = '127.0.0.1'): AuthG
     res.status(204).end();
   });
 
-  // Delegates to the same policy object the middleware uses, so a rotation is
-  // effective on the terminal socket at the same instant as on the REST API.
-  return { middleware, router, allows: (req: IncomingMessage) => policy.authenticates(req) };
+  // Delegates to the same policy object the middleware uses, so creating or
+  // revoking a key is effective on the terminal socket at the same instant as
+  // on the REST API — and applies the SAME scope rule, so a webhook-scoped key
+  // cannot open a shell.
+  const allows = (req: IncomingMessage, method = 'GET', pathname = '/'): AuthDecision => {
+    const result = policy.authenticate(req);
+    if (!result.ok) return 'unauthenticated';
+    return scopeAllows(result.scope ?? 'admin', method, pathname) ? 'ok' : 'forbidden';
+  };
+
+  return { middleware, router, allows };
 }

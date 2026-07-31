@@ -222,49 +222,97 @@ Consequences worth not undoing:
   test was verified to *fail* when the check is removed — if you touch it,
   re-verify that, or it is worthless.
 
-### The token is rotatable at runtime, so the gate holds an object not a string
+### Scoped API keys — the gate holds an object, not a string
 
-`lib/authPolicy.ts`. `buildAuthGate` used to close over a `token: string`, and
-`attachTerminalSocket` captures the gate once at startup — so a rotation would
-have updated the Express middleware and left **the terminal socket still
-accepting the old token**. That is the same two-call-sites trap as the original
-auth work, one refactor later. Both now read through one mutable `AuthPolicy`.
+`lib/authPolicy.ts` + `lib/tokenStore.ts`. There are now **many named keys**,
+each individually revocable and each carrying a **scope**: `admin` (everything)
+or `webhook` (`POST /webhooks/:id` and nothing else). Deliberately only two —
+more becomes a permissions system nobody asked for.
 
-`AuthPolicy.verify` reads the store on **every** check rather than caching it.
-Caching that read is the regression `test/unit/authToken.test.ts` exists to
-catch, and it was verified to fail it (7 tests, including both WS rotation
-cases) before being reverted.
+**The scope is the point of the feature.** With one shared secret, the token
+handed to a CI sender is the same credential that opens `WS
+/sessions/:id/terminal`, so a leaked CI key is remote code execution rather
+than message injection.
 
-Precedence is env/flag **over** stored, and it is a refusal rather than a
-preference: `canRotate` is false when `ROUTER_AUTH_TOKEN` is set, `POST
-/auth/token` 409s, and the UI disables the button and says why. A UI that could
-override the env var would be a second source of truth for the router's own
-secret, undoing `cli.ts`'s "flags do not introduce a second config path".
+Two structural rules hold it up:
+
+1. **`buildAuthGate` takes a policy object, not a token string.**
+   `attachTerminalSocket` captures the gate once at startup, so a captured
+   string would leave the terminal socket honouring a revoked key forever.
+2. **`scopeAllows` is ONE function called from BOTH the Express gate and the
+   upgrade handler.** A scope enforced only in middleware leaves a
+   webhook-scoped key able to open a shell — precisely what the narrow
+   credential exists to prevent. `authGate.allows` therefore returns
+   `'ok' | 'unauthenticated' | 'forbidden'`, not a boolean: the upgrade must
+   answer **403** for a valid-but-narrow key, since telling a CI operator
+   "unauthorized" sends them hunting for a bad token. Verified live against a
+   running router — 403 by bearer *and* by cookie.
+
+`AuthPolicy` reads the store on **every** check rather than caching it, so
+creating or revoking a key is effective on both call sites instantly.
 
 Other decisions worth not undoing:
 
-- **Only the hash is stored** (`lib/tokenStore.ts`, `auth.json` in the dataDir,
-  written `0o600` at the temp-file stage so there is no world-readable window).
-  The plaintext is returned exactly once by the rotate route. There is therefore
-  no "show me the current token" endpoint to add later — the router genuinely
-  cannot answer it. A plain SHA-256 rather than a slow KDF is deliberate and
-  only valid **because the token is always 32 random bytes we minted**; if this
-  ever accepts an operator-chosen string, that reasoning expires with it.
-- **Rotation re-issues the caller's own cookie in the same response.** Without
-  it, rotating from the browser signs you out on the very next request — the
-  opposite of what the button promises.
-- **The bootstrap (`POST /auth/token` with no token set) is loopback-only.** It
-  is reachable at all only because the middleware short-circuits on
-  `!policy.required`. Today that is already safe — you cannot reach the UI
-  unauthenticated except from this machine, since `index.ts` exits 1 on a
-  non-loopback bind with no token — but that is a property of a check in a
+- **Token format is `asr_<keyid>_<secret>`, parsed with `indexOf`, never
+  `split('_')`.** The base64url secret can itself contain underscores — a real
+  minted key in testing was `asr_5b7f83ca_wqk_Hhmx…` — so `split` yields four
+  parts and mis-parses a valid token. The embedded id also makes verification a
+  lookup instead of a comparison against every key, and gives the UI a
+  non-secret handle per row.
+- **v1 single-token files still authenticate.** Those tokens carry no embedded
+  id, so `resolve()` falls back to a scan over keys marked `legacy`. Dropping
+  that path would silently lock the operator out of their own router on a
+  routine update.
+- **Only hashes are stored** (`auth.json`, written `0o600` at the temp-file
+  stage so there is no world-readable window). A key's plaintext is returned
+  exactly once, so there is no "show me this key" endpoint to add later — the
+  router genuinely cannot answer it. A plain SHA-256 rather than a slow KDF is
+  deliberate and only valid **because the token is always 32 random bytes we
+  minted**; if this ever accepts an operator-chosen string, that reasoning
+  expires with it.
+- **`lastUsedAt` is throttled** (in memory, flushed at most once a minute).
+  Writing it through per request puts a disk write on the webui's 3s poll.
+- **The last admin key cannot be revoked** (409). Otherwise auth becomes
+  unmanageable without hand-deleting `auth.json`. Turning auth off entirely
+  stays a separate, explicit action.
+- **Creating a key does NOT re-issue the caller's cookie** — except when
+  bootstrapping the very first one. Otherwise an admin creating a narrow
+  webhook key would silently downgrade their own session to it.
+- **The bootstrap (`POST /auth/keys` with nothing configured) is
+  loopback-only.** It is reachable at all only because the middleware
+  short-circuits on `!policy.required`. That is already safe — you cannot reach
+  the UI unauthenticated except from this machine, since `index.ts` exits 1 on
+  a non-loopback bind with no key — but that is a property of a check in a
   *different file*, so `assertBootstrapAllowed` restates it locally.
 - **`DELETE /auth/token` is refused on a non-loopback bind.** Otherwise it
-  routes straight around the startup refusal: start with a token, then switch
+  routes straight around the startup refusal: start with a key, then switch
   auth off while exposed.
-- **A truncated or hand-edited `auth.json` is treated as no token**, not as a
-  broken one — half-enabled auth is a router that rejects every credential with
-  no way to fix it from the UI.
+- **A truncated or hand-edited `auth.json` is treated as no keys**, not as
+  broken ones — half-enabled auth is a router that rejects every credential
+  with no way to fix it from the UI.
+
+### Two client-side traps, both found in a browser and both pinned
+
+- **`webui/src/api.ts` retries ONCE on a 401 before redirecting to `/login`.**
+  Changing credentials has an unavoidable window where a request that left
+  beforehand comes back 401 even though the browser already holds the new
+  cookie; on the 3s poll loop that bounced the operator to the login form
+  seconds after a rotation meant to keep them signed in. Retrying is safe for
+  every verb because a 401 is refused at the gate before any handler runs.
+  `test/unit/webui/api.test.ts` pins both halves.
+- **`SettingsDialog` holds `onAuthChanged` in a ref so `refresh` has a stable
+  identity.** Without it the reset-on-open effect depends on a callback whose
+  identity changes on every parent render (`App` passes an inline lambda), so
+  it re-fired and wiped the one-shot key reveal *immediately after creating a
+  key* — and since the value is shown exactly once, it was simply lost. Same
+  bug class as the old `innerHTML` rebuilds eating the composer's text.
+
+  `test/unit/webui/settingsDialog.test.tsx` pins it, and note **why its api
+  mock is stateful**: the wipe only fires when `authRequired` actually changes
+  (off → on, i.e. the first key). A mock reporting `required: true` from the
+  start re-renders the parent once and then never again, React bails out of the
+  state update, and the bug hides — the first version of this test passed
+  against the broken component. It was then verified to fail against it.
 
 **Client-side consequence, found in the browser and easy to reintroduce:**
 `webui/src/api.ts` retries **once** on a 401 before redirecting to `/login`.

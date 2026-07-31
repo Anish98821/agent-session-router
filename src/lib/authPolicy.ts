@@ -1,17 +1,26 @@
 import type { IncomingMessage } from 'node:http';
 import { credentialFrom, secretsMatch } from './auth.js';
-import { hashToken, mintToken, TokenStore } from './tokenStore.js';
+import {
+  hashToken,
+  keyIdFromToken,
+  mintToken,
+  newKeyId,
+  publicView,
+  TokenStore,
+  type ApiKey,
+  type KeyScope,
+  type PublicApiKey,
+} from './tokenStore.js';
 
 /**
- * The single source of truth for "is this request the operator?".
+ * The single source of truth for "who is this request, and what may it do?".
  *
- * This exists as a mutable object rather than a captured string for one
- * reason: the token can now be rotated at runtime. `buildAuthGate` used to
- * close over a `token: string`, and `attachTerminalSocket` captures the gate —
- * so a rotation would have updated one call site and not the other, which is
- * exactly the drift the two-call-sites rule in CLAUDE.md exists to prevent.
- * Both now read through this object, so a rotation is visible to both the
- * instant it happens, with no re-wiring.
+ * This is a mutable object rather than a captured string for one reason: keys
+ * can be created and revoked at runtime. `buildAuthGate` used to close over a
+ * `token: string`, and `attachTerminalSocket` captures the gate — so a change
+ * would have updated one call site and not the other, which is exactly the
+ * drift the two-call-sites rule in CLAUDE.md exists to prevent. Both now read
+ * through this object.
  *
  * Precedence is env/flag over stored, and it is not a preference — it is a
  * refusal. If the deployment set ROUTER_AUTH_TOKEN, the UI must not be able to
@@ -19,6 +28,33 @@ import { hashToken, mintToken, TokenStore } from './tokenStore.js';
  * `cli.ts`'s "flags do not introduce a second config path" property is gone.
  */
 export type AuthSource = 'env' | 'stored' | 'none';
+
+/** The outcome of checking a request. `scope` is what the caller may do — and
+ * it must be consulted by BOTH the Express gate and the WebSocket upgrade. */
+export interface AuthResult {
+  ok: boolean;
+  scope?: KeyScope;
+  keyId?: string;
+}
+
+const DENIED: AuthResult = { ok: false };
+
+/**
+ * What a scope may reach. ONE function, called from both the Express gate and
+ * the WebSocket upgrade.
+ *
+ * That is the whole point of the feature: a scope enforced only in middleware
+ * would leave a webhook-scoped CI key able to open `WS /sessions/:id/terminal`
+ * — an interactive shell — which is precisely what handing CI a narrow
+ * credential is supposed to prevent. Express middleware does not run for an
+ * upgrade, so the upgrade handler must ask this too.
+ */
+export function scopeAllows(scope: KeyScope, method: string, pathname: string): boolean {
+  if (scope === 'admin') return true;
+  // webhook: post an event to one session, and nothing else. Not session
+  // listing (which enumerates the machine's projects), not the terminal.
+  return method === 'POST' && /^\/webhooks\/[^/]+$/.test(pathname);
+}
 
 export class AuthPolicy {
   private readonly envToken: string | undefined;
@@ -31,7 +67,7 @@ export class AuthPolicy {
 
   get source(): AuthSource {
     if (this.envToken) return 'env';
-    return this.store?.read() ? 'stored' : 'none';
+    return (this.store?.read().length ?? 0) > 0 ? 'stored' : 'none';
   }
 
   /** False means auth is off entirely — see the loopback refusal in index.ts,
@@ -40,64 +76,129 @@ export class AuthPolicy {
     return this.source !== 'none';
   }
 
-  get createdAt(): string | undefined {
-    return this.envToken ? undefined : this.store?.read()?.createdAt;
-  }
-
-  /** An env-provided token is owned by whoever set it; the router will not
-   * silently replace it. Refusing here is what makes the UI honest rather than
-   * offering a button that would fight the deployment. */
-  get canRotate(): boolean {
+  /** Keys are owned by whoever set ROUTER_AUTH_TOKEN; the router will not
+   * silently replace or supplement them. Refusing here is what makes the UI
+   * honest rather than offering buttons that would fight the deployment. */
+  get canManageKeys(): boolean {
     return this.store !== undefined && !this.envToken;
   }
 
+  listKeys(): PublicApiKey[] {
+    if (!this.canManageKeys) return [];
+    return this.store!.read().map(publicView);
+  }
+
+  /**
+   * Resolves a presented token to a key.
+   *
+   * Two paths on purpose: a modern `asr_<id>_<secret>` token is an O(1) lookup,
+   * while a token migrated from the single-token format carries no id and has
+   * to be found by scan. Dropping the second path would lock the operator out
+   * of their own router on upgrade.
+   */
+  private resolve(presented: string): AuthResult {
+    if (this.envToken) {
+      return secretsMatch(presented, this.envToken) ? { ok: true, scope: 'admin' } : DENIED;
+    }
+
+    const keys = this.store?.read() ?? [];
+    if (keys.length === 0) return DENIED;
+    const digest = hashToken(presented);
+
+    const id = keyIdFromToken(presented);
+    const candidates: ApiKey[] = id
+      ? keys.filter((k) => k.id === id)
+      : keys.filter((k) => k.legacy);
+
+    for (const key of candidates) {
+      if (secretsMatch(digest, key.hash)) {
+        this.store?.touch(key.id);
+        return { ok: true, scope: key.scope, keyId: key.id };
+      }
+    }
+    return DENIED;
+  }
+
   verify(presented: string): boolean {
-    if (this.envToken) return secretsMatch(presented, this.envToken);
-    // Read through to the store on every check rather than caching: a rotation
-    // must be effective immediately, on BOTH call sites. Caching this is the
-    // regression `authToken.test.ts` exists to catch — verified to fail it.
-    const stored = this.store?.read();
-    if (!stored) return false;
-    // Both sides are equal-length hex, and secretsMatch is constant-time.
-    return secretsMatch(hashToken(presented), stored.hash);
+    return this.resolve(presented).ok;
   }
 
   /** THE check. Called from the Express middleware and, separately, from the
    * WebSocket upgrade handler — which Express middleware never runs for. */
-  authenticates(req: Pick<IncomingMessage, 'headers'>): boolean {
-    if (!this.required) return true;
+  authenticate(req: Pick<IncomingMessage, 'headers'>): AuthResult {
+    // Auth off: everything is permitted, including the terminal. Matches the
+    // REST surface rather than being a special case.
+    if (!this.required) return { ok: true, scope: 'admin' };
     const presented = credentialFrom(req);
-    return presented !== undefined && this.verify(presented);
+    if (presented === undefined) return DENIED;
+    return this.resolve(presented);
+  }
+
+  /** Back-compat shorthand for "is this request allowed in at all". Scope is
+   * still the caller's problem — see `AuthGate.allows`. */
+  authenticates(req: Pick<IncomingMessage, 'headers'>): boolean {
+    return this.authenticate(req).ok;
   }
 
   /**
-   * Mints a new token and makes it effective immediately, invalidating the
-   * previous one everywhere. Returns the plaintext for its one and only
-   * display — nothing stores it.
+   * Mints a key and hands back the plaintext for its one and only display.
+   * Nothing stores it.
    */
-  rotate(): { token: string; createdAt: string } {
-    if (!this.canRotate) {
-      throw new Error('The operator token is set by ROUTER_AUTH_TOKEN and cannot be rotated here');
+  createKey(name: string, scope: KeyScope): { token: string; key: PublicApiKey } {
+    if (!this.canManageKeys) {
+      throw new Error('Keys are set by ROUTER_AUTH_TOKEN and cannot be managed here');
     }
-    const token = mintToken();
-    const record = this.store!.write(token);
-    return { token, createdAt: record.createdAt };
+    const keys = this.store!.read();
+    let id = newKeyId();
+    while (keys.some((k) => k.id === id)) id = newKeyId();
+
+    const token = mintToken(id);
+    const key: ApiKey = {
+      id,
+      name: name.trim() || 'Unnamed key',
+      scope,
+      hash: hashToken(token),
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+    this.store!.write([...keys, key]);
+    return { token, key: publicView(key) };
+  }
+
+  /** Whether revoking this key would leave no way back in. The last admin key
+   * is refused so auth can never become unmanageable without hand-editing
+   * auth.json; turning auth off entirely stays a separate, explicit action. */
+  isLastAdminKey(id: string): boolean {
+    const keys = this.store?.read() ?? [];
+    const admins = keys.filter((k) => k.scope === 'admin');
+    return admins.length === 1 && admins[0].id === id;
+  }
+
+  revokeKey(id: string): boolean {
+    if (!this.canManageKeys) {
+      throw new Error('Keys are set by ROUTER_AUTH_TOKEN and cannot be managed here');
+    }
+    const keys = this.store!.read();
+    const remaining = keys.filter((k) => k.id !== id);
+    if (remaining.length === keys.length) return false;
+    this.store!.write(remaining);
+    return true;
   }
 
   /** Turns auth off. The caller is responsible for refusing this when the
    * router is reachable off-machine. */
   disable(): void {
-    if (!this.canRotate) {
-      throw new Error('The operator token is set by ROUTER_AUTH_TOKEN and cannot be removed here');
+    if (!this.canManageKeys) {
+      throw new Error('Keys are set by ROUTER_AUTH_TOKEN and cannot be managed here');
     }
     this.store!.clear();
   }
 }
 
 /** Builds the policy for a dataDir. Exported separately so `index.ts` can ask
- * whether a token exists *before* deciding to refuse a non-loopback bind, and
- * then hand the very same instance to `buildServer` — two policies reading the
- * same file would be two sources of truth again. */
+ * whether auth is configured *before* deciding to refuse a non-loopback bind,
+ * and then hand the very same instance to `buildServer` — two policies reading
+ * the same file would be two sources of truth again. */
 export function resolveAuthPolicy(envToken: string | undefined, dataDir: string): AuthPolicy {
   return new AuthPolicy(envToken, new TokenStore(dataDir));
 }

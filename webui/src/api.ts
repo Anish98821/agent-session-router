@@ -70,35 +70,56 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
-/** Where the operator token comes from. `env` means ROUTER_AUTH_TOKEN /
+/** Where access control comes from. `env` means ROUTER_AUTH_TOKEN /
  * --auth-token owns it and the UI must not offer to change it. */
 export type AuthSource = 'env' | 'stored' | 'none';
+
+/** `admin` is everything; `webhook` can post an event and nothing else — not
+ * the session list, and not the terminal. */
+export type KeyScope = 'admin' | 'webhook';
+
+export interface ApiKey {
+  id: string;
+  name: string;
+  scope: KeyScope;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
 
 export interface AuthStatus {
   required: boolean;
   source: AuthSource;
-  canRotate: boolean;
-  createdAt: string | null;
+  canManageKeys: boolean;
 }
 
-/** Whether the router is running with a token configured. Public, so it works
- * before the app has any credential. */
+/** Whether the router is running with access control configured. Public, so it
+ * works before the app has any credential. */
 export function authStatus(): Promise<AuthStatus> {
   return api<AuthStatus>('/auth/status');
 }
 
-/** Mints a new token, invalidating the previous one everywhere. The plaintext
- * comes back exactly once — the server keeps only a hash — so whatever calls
- * this owns showing it before it is gone for good. The response also re-issues
- * this browser's cookie, which is why rotating doesn't sign you out. */
-export function rotateToken(): Promise<{ token: string; createdAt: string; rotated: boolean }> {
-  return api<{ token: string; createdAt: string; rotated: boolean }>('/auth/token', {
+/** `currentKeyId` marks the key this browser is authenticated with — revoking
+ * that one signs you out, so the table has to be able to say which it is. */
+export function listKeys(): Promise<{ keys: ApiKey[]; currentKeyId: string | null }> {
+  return api<{ keys: ApiKey[]; currentKeyId: string | null }>('/auth/keys');
+}
+
+/** Creates a key. The plaintext comes back exactly once — the server keeps only
+ * a hash — so the caller owns showing it before it is gone for good. */
+export function createKey(name: string, scope: KeyScope): Promise<{ token: string; key: ApiKey }> {
+  return api<{ token: string; key: ApiKey }>('/auth/keys', {
     method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, scope }),
   });
 }
 
-/** Turns authentication off. The server refuses this unless it is bound to
- * loopback. */
+export function revokeKey(id: string): Promise<null> {
+  return api<null>(`/auth/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Turns authentication off entirely. The server refuses this unless it is
+ * bound to loopback. */
 export function clearToken(): Promise<null> {
   return api<null>('/auth/token', { method: 'DELETE' });
 }

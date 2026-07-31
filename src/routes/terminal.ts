@@ -25,6 +25,7 @@ const TERMINAL_PATH = /^\/sessions\/([^/]+)\/terminal$/;
  * upgrade surfaces the actual reason. */
 const REASON_PHRASES: Record<number, string> = {
   401: "Unauthorized",
+  403: "Forbidden",
   404: "Not Found",
   429: "Too Many Requests",
   501: "Not Implemented",
@@ -72,8 +73,23 @@ export function attachTerminalSocket(
     // middleware does not run for an upgrade, so this is the only thing
     // standing between the network and an interactive agent terminal.
     // Checking first also avoids leaking which session ids exist.
-    if (!authGate.allows(request)) {
+    //
+    // The path is passed through so the SAME scope rule applies here as in the
+    // Express gate. Without it a webhook-scoped CI key — handed out precisely
+    // because it should only be able to post events — would open a shell.
+    const decision = authGate.allows(request, "GET", url.split("?")[0]);
+    if (decision === "unauthenticated") {
       rejectUpgrade(socket as Socket, 401, "Authentication required");
+      return;
+    }
+    if (decision === "forbidden") {
+      // 403, not 401: the credential is valid, it is just too narrow. Saying
+      // "unauthorized" would send a CI operator hunting for a bad token.
+      rejectUpgrade(
+        socket as Socket,
+        403,
+        "This key is not scoped for terminal access",
+      );
       return;
     }
 
