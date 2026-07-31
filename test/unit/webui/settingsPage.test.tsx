@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SettingsDialog } from '../../../webui/src/components/SettingsDialog';
+import { SettingsPage } from '../../../webui/src/components/SettingsPage';
 
 /**
  * The reveal is one-shot by construction: the server returns a key's plaintext
@@ -10,9 +10,9 @@ import { SettingsDialog } from '../../../webui/src/components/SettingsDialog';
  * doesn't just look wrong — it loses the secret permanently.
  *
  * That is what happened live: `refresh` depended on the `onAuthChanged` prop,
- * App passes an inline lambda, so the reset-on-open effect re-fired on the
- * parent re-render triggered by the create call and cleared `fresh` before the
- * value could be copied. Same bug class as the innerHTML rebuilds that ate the
+ * App passes an inline lambda, so the load effect re-fired on the parent
+ * re-render triggered by the create call and cleared `fresh` before the value
+ * could be copied. Same bug class as the innerHTML rebuilds that ate the
  * composer's text.
  */
 
@@ -22,9 +22,10 @@ const TOKEN = 'asr_abcd1234_the-secret-value_with_underscores';
  * Stateful on purpose. The wipe only fires when `authRequired` actually
  * CHANGES in the parent — i.e. on the very first key, when auth goes from off
  * to on. A mock that reports `required: true` from the start re-renders the
- * parent once on open and then never again, so React bails out of the state
- * update and the bug hides. That is the trap this test was written around, and
- * it was verified to fail against the unfixed component.
+ * parent once on mount and then never again, so React bails out of the state
+ * update and the bug hides. That is the trap this test was written around: its
+ * first version passed against the broken component. Verified to fail against
+ * it once the mock became stateful.
  */
 const state = { hasKeys: false };
 
@@ -69,40 +70,34 @@ vi.mock('../../../webui/src/api', () => ({
  * on every render, and parent state that the callback updates. */
 function Host() {
   const [, setAuthRequired] = useState(false);
-  return (
-    <SettingsDialog
-      open
-      onClose={() => {}}
-      onAuthChanged={(status) => setAuthRequired(status.required)}
-    />
-  );
+  return <SettingsPage onAuthChanged={(status) => setAuthRequired(status.required)} />;
 }
 
-describe('SettingsDialog', () => {
+describe('SettingsPage', () => {
   beforeEach(() => {
     state.hasKeys = false;
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn(async () => undefined) },
-    });
-    // jsdom implements neither of these on dialogs/elements.
+    Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => undefined) } });
     if (!HTMLElement.prototype.scrollIntoView) {
       HTMLElement.prototype.scrollIntoView = () => {};
     }
   });
 
-  afterEach(() => vi.clearAllMocks());
+  // Explicit, matching the other webui tests: this project does not enable
+  // vitest globals, so RTL's automatic cleanup never runs and renders pile up.
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
 
   it('keeps the created key visible after the parent re-renders', async () => {
     render(<Host />);
 
-    const name = await screen.findByLabelText('Name');
-    fireEvent.change(name, { target: { value: 'github-actions' } });
+    fireEvent.change(await screen.findByLabelText('Name'), {
+      target: { value: 'github-actions' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
     const field = (await screen.findByDisplayValue(TOKEN)) as HTMLInputElement;
-
-    // The parent's state update (and the refresh that follows creation) must
-    // not take the value away again.
     await waitFor(() => expect(screen.getByText(/only time it is shown/i)).toBeTruthy());
     await new Promise((r) => setTimeout(r, 50));
 
@@ -125,5 +120,12 @@ describe('SettingsDialog', () => {
     render(<Host />);
     const button = await screen.findByRole('button', { name: /cannot revoke laptop-browser/i });
     expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers a real link back to the sessions view', async () => {
+    // An anchor, not a button: middle-click and ctrl-click must keep working.
+    render(<Host />);
+    const back = await screen.findByRole('link', { name: /sessions/i });
+    expect(back.getAttribute('href')).toBe('/');
   });
 });

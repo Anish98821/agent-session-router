@@ -1,6 +1,7 @@
 import { LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { logout } from '@/api';
+import { useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -15,7 +16,7 @@ export function AppShell({
   children,
   onNewSession,
   onOpenPalette,
-  onOpenSettings,
+  settingsActive = false,
   railOpen,
   onToggleRail,
   authRequired = false,
@@ -24,7 +25,8 @@ export function AppShell({
   children: React.ReactNode;
   onNewSession: () => void;
   onOpenPalette: () => void;
-  onOpenSettings: () => void;
+  /** Whether /settings is the current route, so the gear can show it. */
+  settingsActive?: boolean;
   railOpen: boolean;
   onToggleRail: () => void;
   /** Passed in rather than fetched here — this component owns no data
@@ -32,6 +34,7 @@ export function AppShell({
   authRequired?: boolean;
 }) {
   const { theme, toggle } = useTheme();
+  const settingsLink = useLinkProps('/settings');
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -84,17 +87,21 @@ export function AppShell({
           {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </Button>
 
-        {/* Always rendered, unlike Sign out: with no token configured this is
-            the only way to create the first one, so hiding it when auth is off
-            would hide the control precisely when it matters most. */}
+        {/* Always rendered, unlike Sign out: with no key configured this is the
+            only way to create the first one, so hiding it when auth is off
+            would hide the control precisely when it matters most.
+
+            A real anchor, not a button — /settings is a route, so middle-click
+            and ctrl-click should open it in a tab like any other link. */}
         <Button
+          asChild
           variant="ghost"
           size="icon"
-          className="size-8"
-          onClick={onOpenSettings}
-          aria-label="Settings"
+          className={cn('size-8', settingsActive && 'bg-accent text-foreground')}
         >
-          <Settings className="size-4" />
+          <a {...settingsLink} aria-label="Settings" aria-current={settingsActive ? 'page' : undefined}>
+            <Settings className="size-4" />
+          </a>
         </Button>
 
         {/* Only rendered when the router actually has a token configured —

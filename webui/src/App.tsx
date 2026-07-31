@@ -6,7 +6,8 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
-import { SettingsDialog } from '@/components/SettingsDialog';
+import { SettingsPage } from '@/components/SettingsPage';
+import { navigate, useRoute } from '@/lib/router';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
 import { usePoll } from '@/usePoll';
@@ -26,8 +27,9 @@ export function App() {
   const [newSessionDir, setNewSessionDir] = useState<string | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const route = useRoute();
+  const onSettings = route === '/settings';
 
   // Fetched once: whether the router has a token configured at all, which
   // decides if a "Sign out" control would do anything. Settings pushes an
@@ -59,19 +61,24 @@ export function App() {
   useEffect(() => refresh(), [refresh]);
   usePoll(refresh, POLL_MS);
 
+  // Selecting a session from the rail or the palette while on /settings has to
+  // take you back to the sessions view, or the click appears to do nothing.
   const selectSession = useCallback((id: string) => {
     setSelectedId(id);
     setRailOpen(false);
+    navigate('/');
   }, []);
 
   const newSessionAnywhere = useCallback(() => {
     setNewSessionDir(undefined);
     setNewSessionOpen(true);
+    navigate('/');
   }, []);
 
   const newSessionIn = useCallback((projectRoot: string) => {
     setNewSessionDir(projectRoot);
     setNewSessionOpen(true);
+    navigate('/');
     // On a phone the rail is an overlay drawer; leaving it up would cover the
     // dialog that just opened.
     setRailOpen(false);
@@ -85,7 +92,7 @@ export function App() {
         onToggleRail={() => setRailOpen((v) => !v)}
         onNewSession={newSessionAnywhere}
         onOpenPalette={() => setPaletteOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        settingsActive={onSettings}
         rail={
           <SessionRail
             sessions={sessions}
@@ -99,7 +106,9 @@ export function App() {
           />
         }
       >
-        {selectedId ? (
+        {onSettings ? (
+          <SettingsPage onAuthChanged={(status) => setAuthRequired(status.required)} />
+        ) : selectedId ? (
           // Keyed by session id so switching sessions remounts the pane,
           // discarding the previous session's composer state rather than
           // carrying it across.
@@ -135,12 +144,6 @@ export function App() {
         }}
       />
 
-      <SettingsDialog
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onAuthChanged={(status) => setAuthRequired(status.required)}
-      />
-
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -148,7 +151,7 @@ export function App() {
         onSelectSession={selectSession}
         onNewSession={newSessionAnywhere}
         onNewSessionIn={newSessionIn}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => navigate('/settings')}
       />
 
       <Toaster />

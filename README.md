@@ -90,8 +90,9 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > monitoring senders need it too. Without a token set, the router **refuses to
 > start** on a non-loopback interface rather than warning and continuing.
 >
-> **Or manage keys from the web UI** (Settings, or `⌘K` → "Settings and access
-> keys"): create as many named keys as you like and revoke them one at a time.
+> **Or manage keys from the web UI** at `/settings` (the gear in the topbar, or
+> `⌘K` → "Settings and access keys"): create as many named keys as you like and
+> revoke them one at a time.
 > Keys are stored **hashed** in `ROUTER_DATA_DIR` and survive restarts; a key's
 > value is shown exactly once, because the router keeps no copy of it.
 >

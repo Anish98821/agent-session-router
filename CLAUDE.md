@@ -291,6 +291,43 @@ Other decisions worth not undoing:
   broken ones — half-enabled auth is a router that rejects every credential
   with no way to fix it from the UI.
 
+### `/settings` is a real route, which means an SPA fallback
+
+Key management outgrew a dialog, so it lives at `/settings`
+(`webui/src/components/SettingsPage.tsx`), rendered in **AppShell's main slot**
+— the topbar and rail stay put, so there is one chassis rather than two, and
+`AppShell` still owns no data fetching.
+
+Routing is `webui/src/lib/router.ts`, ~30 lines of `pushState` + `popstate`.
+**Deliberately not react-router**: there are two routes and no nested routes,
+loaders or params to justify the bundle. `pushState` fires no event, so
+`navigate()` notifies a module-level listener set itself.
+
+**The client router and the server fallback in `server.ts` are a pair — remove
+one and you must remove the other**, or a refresh on `/settings` 404s. Three
+things about that fallback are load-bearing, and `test/unit/spaFallback.test.ts`
+pins each:
+
+1. **Registered after every API router**, so it only fires when nothing matched
+   and a typo'd endpoint still 404s instead of returning 200 + `index.html`.
+2. **Behind `authGate.middleware`**, exactly like `express.static`. In front of
+   it, it would hand the app bundle to an unauthenticated visitor — undoing the
+   "login form, not the bundle" property that mounting auth before the static
+   middleware exists to give. Verified live: unauthenticated `GET /settings`
+   returns the login form with zero `assets/` references.
+3. **GET + `Accept: text/html` only, and never `/internal/*`** — those 404s are
+   read by a subprocess, not a browser.
+
+Links use `useLinkProps`, which renders a real `<a href>` and only intercepts a
+plain left click, so middle-click and ctrl-click still open a tab. A
+`<button onClick={navigate}>` silently breaks that.
+
+Note the mobile trap here: at 320px the create form's footer had "Turn off
+authentication" and "Create key" side by side, and **"Create key" was clipped
+while `scrollWidth === innerWidth`** — the page did not scroll sideways, so the
+usual overflow check saw nothing. It stacks below `sm` now. When checking a new
+layout, look at it as well as measuring it.
+
 ### Two client-side traps, both found in a browser and both pinned
 
 - **`webui/src/api.ts` retries ONCE on a 401 before redirecting to `/login`.**
@@ -300,30 +337,19 @@ Other decisions worth not undoing:
   seconds after a rotation meant to keep them signed in. Retrying is safe for
   every verb because a 401 is refused at the gate before any handler runs.
   `test/unit/webui/api.test.ts` pins both halves.
-- **`SettingsDialog` holds `onAuthChanged` in a ref so `refresh` has a stable
+- **`SettingsPage` holds `onAuthChanged` in a ref so `refresh` has a stable
   identity.** Without it the reset-on-open effect depends on a callback whose
   identity changes on every parent render (`App` passes an inline lambda), so
   it re-fired and wiped the one-shot key reveal *immediately after creating a
   key* — and since the value is shown exactly once, it was simply lost. Same
   bug class as the old `innerHTML` rebuilds eating the composer's text.
 
-  `test/unit/webui/settingsDialog.test.tsx` pins it, and note **why its api
+  `test/unit/webui/settingsPage.test.tsx` pins it, and note **why its api
   mock is stateful**: the wipe only fires when `authRequired` actually changes
   (off → on, i.e. the first key). A mock reporting `required: true` from the
   start re-renders the parent once and then never again, React bails out of the
   state update, and the bug hides — the first version of this test passed
   against the broken component. It was then verified to fail against it.
-
-**Client-side consequence, found in the browser and easy to reintroduce:**
-`webui/src/api.ts` retries **once** on a 401 before redirecting to `/login`.
-Rotation has an unavoidable window where a request that left *before* the
-rotation committed comes back 401 even though the browser already holds the new
-cookie — on the 3s poll loop that bounced the operator to the login form
-seconds after a rotation that was supposed to keep them signed in. Reproduced
-live, then fixed and re-verified. Retrying is safe for every verb because a 401
-is refused at the gate before any handler runs, so nothing was created, sent or
-deleted. `test/unit/webui/api.test.ts` pins both halves: retry-then-succeed
-stays put, two 401s still redirect.
 
 ### `/internal` uses a different credential, on purpose
 

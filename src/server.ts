@@ -129,6 +129,32 @@ export function buildServer(options: BuildServerOptions = {}) {
     res.status(202).json({ ok: true });
   });
 
+  /**
+   * SPA fallback, so `/settings` survives a refresh, a deep link and Back.
+   *
+   * Three things about its position and conditions are load-bearing:
+   *
+   * 1. **Registered after every API router.** Reached only when nothing else
+   *    matched, so a typo'd endpoint still 404s as JSON. An API client handed
+   *    an HTML page for a wrong path is a miserable thing to debug.
+   * 2. **Behind `authGate.middleware`**, exactly like `express.static` above.
+   *    A fallback in front of the gate would serve the app bundle to an
+   *    unauthenticated visitor, undoing the "login form, not the bundle"
+   *    property that putting auth before the static mount exists to give.
+   * 3. **GET + `Accept: text/html` only**, and never `/internal/*` — that path
+   *    carries its own credential and its 404s are read by a subprocess, not a
+   *    browser.
+   */
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/internal/')) return next();
+    if (!req.accepts('html')) return next();
+    res.sendFile(path.join(publicDir, 'index.html'), (err) => {
+      // No built UI (server-only dev, or a source checkout without `npm run
+      // build`). Fall through to the normal 404 rather than a confusing 500.
+      if (err) next();
+    });
+  });
+
   const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     const status = statusCodeForError(err);
     const message = err instanceof Error ? err.message : String(err);
