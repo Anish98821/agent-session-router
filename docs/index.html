@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>agent-session-router — send events into a running agent session</title>
+<meta name="description" content="One router, many ways in. CI, monitoring, chat, the web UI and your own keystrokes each land in one specific live Claude Code session, addressed by id. Self-hosted, loopback by default." />
+<meta property="og:title" content="agent-session-router" />
+<meta property="og:description" content="Route anything into the session that should handle it. Many input points converge on one router, which delivers each event to one addressed live session." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://anish98821.github.io/agent-session-router/" />
+<meta name="twitter:card" content="summary" />
+<link rel="canonical" href="https://anish98821.github.io/agent-session-router/" />
+<!-- Inline SVG mark: the signal path reduced to four hops, the last one live.
+     Data URI so this page stays a single file. -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0c10'/%3E%3Cpath d='M6 16h20' stroke='%23212936' stroke-width='2'/%3E%3Ccircle cx='7' cy='16' r='2.5' fill='%238b94a5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%238b94a5'/%3E%3Ccircle cx='25' cy='16' r='3.5' fill='%235eead4'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<!-- The app bundles its fonts because it must work offline on localhost.
+     This page has no such constraint, so the CDN is the simpler choice here. -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   THE ONE RULE, carried over from webui/src/index.css:
+   saturated colour means exactly one thing — session state. Chrome, buttons,
+   borders and text are greyscale. There is no brand accent hue, deliberately.
+   If you are about to add a coloured button here, don't.
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  --void: #0a0c10;      /* blue-black, not neutral: chrome reads as chassis */
+  --chassis: #13171f;
+  --lift: #1a1f29;
+  --rule: #212936;
+  --ink: #e8ecf2;
+  --ink-dim: #8b94a5;
+  --running: #5eead4;
+  --starting: #f5b944;
+  --stopped: #5a6675;
+  --radius: 0.375rem;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --void: #fbfcfd;
+  --chassis: #ffffff;
+  --lift: #f1f4f8;
+  --rule: #e3e8ef;
+  --ink: #0f141a;
+  --ink-dim: #5c6675;
+  /* Darkened deliberately: the dark teal and amber fail contrast on white,
+     which matters more here than usual because status is carried by colour. */
+  --running: #0d9488;
+  --starting: #b45309;
+  --stopped: #64748b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --void: #fbfcfd; --chassis: #ffffff; --lift: #f1f4f8; --rule: #e3e8ef;
+    --ink: #0f141a; --ink-dim: #5c6675;
+    --running: #0d9488; --starting: #b45309; --stopped: #64748b;
+    color-scheme: light;
+  }
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--ink);
+  /* Mono is the default voice — ids, ports, paths, labels, buttons.
+     Sans is opt-in for prose only. Same split as the app. */
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.prose { font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; line-height: 1.65; }
+a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px;
+}
+::selection { background: var(--ink); color: var(--void); }
+
+.wrap { max-width: 1000px; margin: 0 auto; padding: 0 28px; }
+@media (max-width: 640px) { .wrap { padding: 0 18px; } }
+
+/* ------------------------------------------------------------ top bar --- */
+.top {
+  position: sticky; top: 0; z-index: 20;
+  border-bottom: 1px solid var(--rule);
+  background: color-mix(in oklab, var(--void) 88%, transparent);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+}
+.top-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brand-mark { width: 13px; height: 13px; border-radius: 50%; background: var(--running); flex: none; }
+.brand-name { font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-links { display: flex; align-items: center; gap: 6px; flex: none; }
+.tlink {
+  color: var(--ink-dim); font-size: 13px; padding: 7px 10px; border-radius: var(--radius);
+  transition: color .15s, background .15s;
+}
+.tlink:hover { color: var(--ink); background: var(--lift); }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0;
+  background: none; border: 1px solid transparent; border-radius: var(--radius);
+  color: var(--ink-dim); cursor: pointer; transition: color .15s, background .15s;
+}
+.icon-btn:hover { color: var(--ink); background: var(--lift); }
+/* The in-page jumps cost ~150px of a 320px bar and pushed the page sideways.
+   GitHub and the theme toggle survive, since the sections are reachable by
+   scrolling anyway. Measured, not guessed. */
+@media (max-width: 560px) { .nav-jump { display: none; } }
+@media (max-width: 400px) { .tlink { padding: 7px 6px; font-size: 12.5px; } }
+
+/* --------------------------------------------------------------- hero --- */
+.hero { padding: 84px 0 0; }
+@media (max-width: 640px) { .hero { padding: 52px 0 0; } }
+h1 {
+  margin: 0;
+  font-size: clamp(1.85rem, 5.6vw, 3.1rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  /* 20ch keeps "handle it." on one line; at 17ch the "it." was orphaned. */
+  max-width: 20ch;
+}
+.hero-sub {
+  margin: 22px 0 0; max-width: 60ch; color: var(--ink-dim); font-size: 16px;
+}
+.hero-sub strong { color: var(--ink); font-weight: 500; }
+
+/* ----------------------------------------------- the signature element --- */
+/* The router thesis as a diagram: many independent input points converge on
+   one address, which then delivers to ONE specific session out of several.
+   Two things in it are load-bearing rather than decorative — the session dots
+   carry real status colour, and the stopped session never receives a pulse,
+   because the router refuses to deliver to a session that isn't running. */
+.fan {
+  margin: 46px 0 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--chassis);
+  padding: 24px 20px;
+}
+@media (max-width: 620px) { .fan { padding: 20px 14px; margin-top: 34px; } }
+
+.fan-grid {
+  display: grid;
+  /* The label columns take only the width their text needs, so the two wire
+     gaps absorb everything left over — the fan is the point, and it was
+     unreadable when the gaps were the fixed columns instead. Keeping the gaps
+     as real grid columns is what lets the SVG endpoints line up with the rows
+     without any measurement — see the note on grid-template-rows below. */
+  grid-template-columns: max-content minmax(48px,1fr) max-content minmax(48px,1fr) max-content;
+  align-items: stretch;
+  /* Gives the six input rows room to actually spread, so the convergence
+     reads as convergence rather than a bundle. */
+  min-height: 216px;
+}
+/* Equal fractional rows put each chip's centre at exactly (i + 0.5)/n of the
+   column height — which is precisely where the wires are drawn to land. Change
+   a row count here and the SVG y-values must change with it. */
+.col-in { display: grid; grid-template-rows: repeat(6, 1fr); }
+.col-out { display: grid; grid-template-rows: repeat(3, 1fr); }
+.gap-cell { position: relative; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* Deliberately NO vector-effect: non-scaling-stroke here, though the strokes
+   do get scaled by the viewBox. It is incompatible with pathLength — the dash
+   pattern stops being measured in the normalised 100-unit space, so the
+   travelling pulse becomes the 9/100 pattern tiled repeatedly down every wire.
+   The scale is close to uniform (~2x both axes) so the cost is only slightly
+   thicker lines, which is why the widths below are tuned low. */
+.wire { fill: none; stroke: var(--rule); stroke-width: 1.1; }
+.wire-soft { stroke-dasharray: 3 4; opacity: .75; }
+.pulse {
+  fill: none; stroke-width: 1.6; stroke-linecap: round;
+  /* pathLength="100" normalises every curve, so one dasharray works for all
+     of them regardless of their real drawn length. */
+  stroke-dasharray: 9 100; stroke-dashoffset: 9;
+  animation: pulse 6s linear infinite;
+}
+.pulse-in { stroke: var(--ink); }
+.pulse-out { stroke: var(--running); }
+/* The dash is visible over [-offset, -offset + 9] along a 100-unit path, so
+   these two values are the only ones that put it fully off each end:
+   +9 parks it just before the start, -100 just past the finish. Getting this
+   wrong does not look like a broken animation — it looks like a pulse that
+   travels a short way and then sits there, which is how it shipped first. */
+@keyframes pulse {
+  0%   { stroke-dashoffset: 9; }
+  20%  { stroke-dashoffset: -100; }
+  100% { stroke-dashoffset: -100; }
+}
+
+.chip { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+.col-in .chip { justify-content: flex-end; text-align: right; }
+.chip-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-dim); flex: none; }
+.chip-soft { color: var(--ink-dim); }
+.chip-soft .chip-dot { background: none; border: 1px solid var(--ink-dim); }
+
+.node-cell { display: flex; align-items: center; justify-content: center; }
+.router-node {
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--lift); padding: 13px 15px; text-align: center;
+}
+.router-node b { display: block; font-weight: 500; font-size: 13.5px; letter-spacing: -0.01em; }
+.router-node span { display: block; margin-top: 3px; font-size: 10.5px; color: var(--ink-dim); }
+
+.sess { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+.sess-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--stopped); }
+.sess-dot.on { background: var(--running); }
+.sess-id { font-weight: 500; }
+.sess-path { color: var(--ink-dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 880px) { .sess-path { display: none; } }
+
+/* Below 620px the fan is unreadable at any scale, so it becomes a stack —
+   same content and same claim, drawn with borders instead of curves. */
+.fan-stack { display: none; }
+@media (max-width: 620px) {
+  .fan-grid { display: none; }
+  .fan-stack { display: block; }
+}
+.stack-ins { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.pill { border: 1px solid var(--rule); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; }
+.pill-soft { color: var(--ink-dim); border-style: dashed; }
+.funnel { height: 20px; position: relative; }
+.funnel::before {
+  content: ""; position: absolute; left: 12%; right: 12%; top: 0;
+  height: 1px; background: var(--rule);
+}
+.funnel::after {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 0;
+  width: 1px; background: var(--rule);
+}
+.funnel-down::before { top: auto; bottom: 0; }
+.stack-outs { display: grid; gap: 8px; justify-items: center; }
+.fan-stack .router-node { max-width: 200px; margin: 0 auto; }
+
+.fan-note {
+  margin: 22px 0 0; padding-top: 15px; border-top: 1px solid var(--rule);
+  font-size: 12.5px; color: var(--ink-dim);
+}
+.fan-note b { color: var(--ink); font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; opacity: 0; } }
+
+/* ----------------------------------------------------------- install --- */
+.cmd {
+  margin: 26px 0 0; display: flex; align-items: stretch; gap: 0;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--chassis); overflow: hidden; max-width: 480px;
+}
+/* min-width:0 is load-bearing, not tidiness. A flex item defaults to
+   min-width:auto, so it refuses to shrink below its content and the
+   overflow-x:auto below never engages — which pushed the whole page 3px
+   sideways at 320px. */
+.cmd code { padding: 12px 14px; font-size: 13.5px; flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.cmd code::before { content: "$ "; color: var(--ink-dim); }
+.copy {
+  border: none; border-left: 1px solid var(--rule); background: var(--lift);
+  color: var(--ink-dim); font: inherit; font-size: 12px; padding: 0 14px;
+  cursor: pointer; transition: color .15s; flex: none;
+}
+.copy:hover { color: var(--ink); }
+.hero-links { margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--ink-dim); }
+.hero-links a { border-bottom: 1px solid var(--rule); padding-bottom: 1px; transition: border-color .15s, color .15s; }
+.hero-links a:hover { color: var(--ink); border-bottom-color: var(--ink); }
+
+/* --------------------------------------------------------- sections --- */
+.section { padding: 96px 0 0; }
+/* The top bar is sticky, so an anchor jump would otherwise land with the
+   heading hidden underneath it. */
+.section, .hero { scroll-margin-top: 72px; }
+@media (max-width: 640px) { .section { padding: 68px 0 0; } }
+.eyebrow {
+  display: flex; align-items: center; gap: 13px;
+  font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-dim); margin: 0 0 26px;
+}
+.eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+h2 {
+  margin: 0 0 16px; font-size: clamp(1.25rem, 2.6vw, 1.6rem);
+  font-weight: 500; letter-spacing: -0.02em; line-height: 1.25; max-width: 24ch;
+}
+.lede { margin: 0; color: var(--ink-dim); max-width: 62ch; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; margin-top: 30px; }
+@media (max-width: 780px) { .two { grid-template-columns: 1fr; gap: 20px; } }
+
+.panel {
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--chassis); padding: 20px;
+}
+.panel h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; letter-spacing: -0.01em; }
+.panel p { margin: 0; font-size: 13.5px; color: var(--ink-dim); }
+.panel-tag {
+  display: inline-block; margin-bottom: 12px; font-size: 10.5px;
+  letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-dim);
+  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px;
+}
+
+pre {
+  margin: 0; padding: 16px; overflow-x: auto;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--chassis); font-size: 13px; line-height: 1.6;
+}
+pre code { color: var(--ink); }
+.c-dim { color: var(--ink-dim); }
+.c-run { color: var(--running); }
+
+/* Numbered because this genuinely is a sequence: each step cannot start
+   until the previous one finishes. It is the critical path a session's
+   channel health check is waiting on. */
+.steps { list-style: none; margin: 30px 0 0; padding: 0; counter-reset: s; }
+.step {
+  display: grid; grid-template-columns: 30px 1fr; gap: 16px;
+  padding: 18px 0; border-top: 1px solid var(--rule);
+}
+.step:last-child { border-bottom: 1px solid var(--rule); }
+.step::before {
+  counter-increment: s; content: counter(s, decimal-leading-zero);
+  font-size: 12px; color: var(--ink-dim); padding-top: 2px;
+}
+.step h3 { margin: 0 0 5px; font-size: 14px; font-weight: 500; }
+.step p { margin: 0; font-size: 13.5px; color: var(--ink-dim); }
+
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 30px; }
+@media (max-width: 860px) { .grid3 { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .grid3 { grid-template-columns: 1fr; } }
+
+table { width: 100%; border-collapse: collapse; margin-top: 22px; font-size: 13.5px; }
+th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--rule); }
+th { font-weight: 500; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim); }
+td:first-child { white-space: nowrap; }
+.table-scroll { overflow-x: auto; }
+
+.note {
+  margin-top: 26px; padding: 18px 20px;
+  border: 1px solid var(--rule); border-left: 2px solid var(--starting);
+  border-radius: var(--radius); background: var(--chassis);
+  font-size: 13.5px; color: var(--ink-dim);
+}
+.note strong { color: var(--ink); font-weight: 500; }
+
+.req { list-style: none; margin: 22px 0 0; padding: 0; font-size: 13.5px; color: var(--ink-dim); }
+.req li { padding: 9px 0 9px 20px; border-bottom: 1px solid var(--rule); position: relative; }
+.req li::before { content: ""; position: absolute; left: 2px; top: 17px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-dim); }
+
+footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 52px; }
+.foot-in { display: flex; flex-wrap: wrap; gap: 14px 22px; justify-content: space-between; font-size: 12.5px; color: var(--ink-dim); }
+.foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
+.foot-links a:hover { color: var(--ink); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">agent-session-router</span>
+    </div>
+    <nav class="top-links">
+      <a class="tlink nav-jump" href="#how">How it works</a>
+      <a class="tlink nav-jump" href="#install">Install</a>
+      <a class="tlink" href="https://github.com/Anish98821/agent-session-router">GitHub</a>
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch between light and dark theme">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+        </svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <section class="wrap hero">
+    <h1>Route anything into the session that should handle it.</h1>
+    <p class="hero-sub prose">
+      CI, monitoring, chat, the web UI, your own keystrokes — <strong>every
+      input point lands in one specific live coding session</strong>, addressed
+      by id. Not a new process. Not a file the agent has to be told to read. The
+      reply comes back to your callback URL.
+    </p>
+
+    <div class="fan">
+      <div role="img" aria-label="Six input points — CI, monitoring, chat, the web UI, a terminal, and a planned Chrome extension — all converge on one router at port 4500. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
+
+        <!-- Wide layout: the fan. Wire endpoints are derived from the grid row
+             fractions, so nothing here is measured by hand. -->
+        <div class="fan-grid" aria-hidden="true">
+          <div class="col-in">
+            <div class="chip"><span class="chip-label">CI / build</span><span class="chip-dot"></span></div>
+            <div class="chip"><span class="chip-label">monitoring</span><span class="chip-dot"></span></div>
+            <div class="chip"><span class="chip-label">chat</span><span class="chip-dot"></span></div>
+            <div class="chip"><span class="chip-label">web UI</span><span class="chip-dot"></span></div>
+            <div class="chip"><span class="chip-label">terminal</span><span class="chip-dot"></span></div>
+            <div class="chip chip-soft"><span class="chip-label">chrome ext</span><span class="chip-dot"></span></div>
+          </div>
+
+          <div class="gap-cell">
+            <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <g>
+                <path class="wire" d="M0,8.33 C55,8.33 45,50 100,50"/>
+                <path class="wire" d="M0,25 C55,25 45,50 100,50"/>
+                <path class="wire" d="M0,41.67 C55,41.67 45,50 100,50"/>
+                <path class="wire" d="M0,58.33 C55,58.33 45,50 100,50"/>
+                <path class="wire" d="M0,75 C55,75 45,50 100,50"/>
+                <path class="wire wire-soft" d="M0,91.67 C55,91.67 45,50 100,50"/>
+                <!-- Irregular delays on purpose: real senders don't take turns. -->
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s"    d="M0,8.33 C55,8.33 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s"  d="M0,25 C55,25 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.1s"  d="M0,41.67 C55,41.67 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s"  d="M0,58.33 C55,58.33 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.3s"  d="M0,75 C55,75 45,50 100,50"/>
+              </g>
+            </svg>
+          </div>
+
+          <div class="node-cell">
+            <div class="router-node">
+              <b>router</b>
+              <span>:4500</span>
+            </div>
+          </div>
+
+          <div class="gap-cell">
+            <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <g>
+                <path class="wire" d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="wire" d="M0,50 L100,50"/>
+                <!-- Dashed, and never pulsed: a stopped session is refused. -->
+                <path class="wire wire-soft" d="M0,50 C55,50 45,83.33 100,83.33"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:.55s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.9s" d="M0,50 L100,50"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.6s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              </g>
+            </svg>
+          </div>
+
+          <div class="col-out">
+            <div class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span><span class="sess-path">~/code/api</span></div>
+            <div class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_b7c2</span><span class="sess-path">~/code/web</span></div>
+            <div class="sess"><span class="sess-dot"></span><span class="sess-id">sess_c9d4</span><span class="sess-path">~/infra</span></div>
+          </div>
+        </div>
+
+        <!-- Narrow layout: the same claim, stacked. -->
+        <div class="fan-stack" aria-hidden="true">
+          <div class="stack-ins">
+            <span class="pill">CI</span>
+            <span class="pill">monitoring</span>
+            <span class="pill">chat</span>
+            <span class="pill">web UI</span>
+            <span class="pill">terminal</span>
+            <span class="pill pill-soft">chrome ext</span>
+          </div>
+          <div class="funnel"></div>
+          <div class="router-node"><b>router</b><span>:4500</span></div>
+          <div class="funnel funnel-down"></div>
+          <div class="stack-outs">
+            <span class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span></span>
+            <span class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_b7c2</span></span>
+            <span class="sess"><span class="sess-dot"></span><span class="sess-id">sess_c9d4</span></span>
+          </div>
+        </div>
+      </div>
+
+      <p class="fan-note prose">
+        Every sender addresses a session by id, so the router delivers to
+        <b>that</b> conversation and no other. Dashed means not built yet: the
+        Chrome extension is planned, and the stopped session receives nothing —
+        posting to one answers <b>409</b> rather than queueing.
+      </p>
+    </div>
+
+    <div class="cmd">
+      <code id="cmd-text">npm install -g agent-session-router</code>
+      <button class="copy" id="copy" type="button">Copy</button>
+    </div>
+    <p class="hero-links">
+      <a href="#install">Requirements</a>
+      <a href="https://github.com/Anish98821/agent-session-router">Source</a>
+      <a href="https://www.npmjs.com/package/agent-session-router">npm</a>
+      <span>MIT</span>
+    </p>
+  </section>
+
+  <section class="wrap section" id="why">
+    <p class="eyebrow">The problem</p>
+    <h2>A running agent has no inbox.</h2>
+    <p class="lede prose">
+      You have a Claude Code session open with all of its context loaded — the
+      files it has read, the reasoning it has done, the branch it is on. Then CI
+      fails. Today you read the alert yourself and paste it in. Every other
+      integration spawns a <em>fresh</em> agent that starts from nothing.
+    </p>
+    <div class="two">
+      <div class="panel">
+        <span class="panel-tag">Without a router</span>
+        <h3>A new session, every time</h3>
+        <p class="prose">
+          The webhook fires a script, the script starts an agent, the agent
+          re-reads the repo to rebuild what the session beside you already knew.
+        </p>
+      </div>
+      <div class="panel">
+        <span class="panel-tag">With one</span>
+        <h3>The session you're already in</h3>
+        <p class="prose">
+          The event is addressed to a session id. It lands in that conversation,
+          with its context intact, and you watch it arrive.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="how">
+    <p class="eyebrow">How it works</p>
+    <h2>Two independent lines into one session.</h2>
+    <p class="lede prose">
+      The router spawns the agent through a real pseudo-terminal, so there are
+      two ways in that never interfere: the <strong>channel</strong> carries
+      structured events for machines, and the <strong>terminal</strong> carries
+      keystrokes for you. Both are live at once.
+    </p>
+
+    <ol class="steps">
+      <li class="step">
+        <div>
+          <h3>The router spawns the CLI itself, in a real TTY</h3>
+          <p class="prose">
+            Not a piped child process. Claude Code's Channels feature checks for
+            a genuine interactive terminal, so the router uses a pty — and
+            auto-accepts the two first-run prompts that only appear in one.
+          </p>
+        </div>
+      </li>
+      <li class="step">
+        <div>
+          <h3>Claude Code spawns the channel server</h3>
+          <p class="prose">
+            MCP servers are started <em>by</em> the agent, not from outside, so
+            the router writes a per-session config pointing at its own channel
+            script and lets the CLI launch it over stdio.
+          </p>
+        </div>
+      </li>
+      <li class="step">
+        <div>
+          <h3>The channel binds a port, and that's the way in</h3>
+          <p class="prose">
+            Once bound, <code>POST /inject</code> pushes an event into the
+            conversation, and the agent's <code>reply</code> tool sends the
+            answer back out to your callback URL.
+          </p>
+        </div>
+      </li>
+    </ol>
+
+    <div class="two">
+      <pre><code><span class="c-dim"># start a session in a project</span>
+curl -X POST localhost:4500/sessions \
+  -d '{"agentType":"claude",
+       "workDir":"~/code/api"}'
+
+<span class="c-run">201</span> <span class="c-dim">{ "id": "sess_abc123", … }</span></code></pre>
+      <pre><code><span class="c-dim"># send it your CI failure</span>
+curl -X POST localhost:4500/webhooks/sess_abc123 \
+  -d '{"content":"build #42 failed on main",
+       "callback_url":"https://ci.example.com/hook"}'
+
+<span class="c-run">202</span> <span class="c-dim">handed to the session</span></code></pre>
+    </div>
+  </section>
+
+  <section class="wrap section" id="features">
+    <p class="eyebrow">What's in it</p>
+    <h2>A session manager, not just a webhook sink.</h2>
+    <div class="grid3">
+      <div class="panel">
+        <h3>Browser terminal</h3>
+        <p class="prose">Attach to any session's pty from the web UI. Detaching never kills it. There's an on-screen key bar, because a phone keyboard has no Esc or Shift+Tab.</p>
+      </div>
+      <div class="panel">
+        <h3>Scoped keys</h3>
+        <p class="prose">Give CI a <code>webhook</code> key that can post an event and nothing else — no session list, no filesystem, no terminal. Revoke them one at a time.</p>
+      </div>
+      <div class="panel">
+        <h3>Resume after a restart</h3>
+        <p class="prose">Relaunch a stopped session with its conversation intact and the same id, so senders and callbacks keep working. Offered only when the transcript is really on disk.</p>
+      </div>
+      <div class="panel">
+        <h3>Grouped by project</h3>
+        <p class="prose">Sessions are filed under their enclosing git repository. Derived on every boot, so there is nothing to create and nothing to keep in sync.</p>
+      </div>
+      <div class="panel">
+        <h3>Agent-agnostic core</h3>
+        <p class="prose">The registry, API and webhook ingestion know nothing about any specific CLI — they call a <code>SessionAdapter</code>. Claude Code ships working; Codex is a stub.</p>
+      </div>
+      <div class="panel">
+        <h3>Loopback by default</h3>
+        <p class="prose">Binds <code>127.0.0.1</code> and refuses to start on a public interface without a key, rather than warning and continuing.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="security">
+    <p class="eyebrow">Before you expose it</p>
+    <h2>This API spawns processes and hands out a shell.</h2>
+    <p class="lede prose">
+      <code>POST /sessions</code> starts an agent with Bash and Edit at a
+      directory you choose, and the terminal socket is interactive access to it.
+      A mistake here is remote code execution, not a data leak — so the defaults
+      are closed and the refusals are hard failures.
+    </p>
+    <div class="note prose">
+      <strong>A token is defence in depth, not a substitute for an authenticating proxy.</strong>
+      If you publish this over a tunnel, put an identity layer such as Cloudflare
+      Access in front of the whole hostname as well. The router also refuses to
+      mint a first key, or to disable authentication, once it has been reached
+      through a proxy — because <code>cloudflared</code> connects from localhost,
+      so a loopback source address proves nothing.
+    </div>
+  </section>
+
+  <section class="wrap section" id="install">
+    <p class="eyebrow">Install</p>
+    <h2>Run it on your own machine.</h2>
+    <p class="lede prose">
+      This is the self-hosting path — local development and personal use. It
+      binds loopback and needs no configuration to start.
+    </p>
+
+<pre><code>npm install -g agent-session-router
+agent-session-router --port 4500</code></pre>
+
+    <p class="lede prose" style="margin-top:22px">
+      Then open <code>http://127.0.0.1:4500</code>. Flags each set the matching
+      <code>ROUTER_*</code> environment variable, so precedence is flag over env
+      over default and there is only ever one config path.
+    </p>
+
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Platform</th><th>Install</th></tr></thead>
+        <tbody>
+          <tr><td>macOS (arm64/x64)</td><td>Prebuilt, no toolchain needed</td></tr>
+          <tr><td>Windows (arm64/x64)</td><td>Prebuilt, no toolchain needed</td></tr>
+          <tr><td>Linux (x64/arm64)</td><td>Compiles <code>node-pty</code> from source</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note prose">
+      On Linux the install falls back to <code>node-gyp</code> and needs a build
+      toolchain present <strong>before</strong> you install — a stock
+      <code>node:*-slim</code> image or a minimal CI runner fails at install
+      time, not at runtime. Run
+      <code>apt-get install -y python3 build-essential</code> first, and use a
+      glibc base rather than Alpine: the native addon will not load against musl.
+    </div>
+
+    <ul class="req prose">
+      <li>Node.js 20 or newer</li>
+      <li>The <code>claude</code> CLI on your <code>PATH</code></li>
+      <li>A Claude account with Channels available (research preview at time of writing)</li>
+    </ul>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot-in">
+    <span>MIT · built for one operator, not a team</span>
+    <span class="foot-links">
+      <a href="https://github.com/Anish98821/agent-session-router">GitHub</a>
+      <a href="https://www.npmjs.com/package/agent-session-router">npm</a>
+      <a href="https://github.com/Anish98821/agent-session-router/blob/main/README.md">Docs</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+// Theme: honour the OS until the visitor overrides it, then remember that.
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('asr-theme'); } catch (e) {}
+  if (saved) document.documentElement.setAttribute('data-theme', saved);
+
+  document.getElementById('theme').addEventListener('click', function () {
+    var current = document.documentElement.getAttribute('data-theme');
+    if (!current) {
+      current = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    var next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('asr-theme', next); } catch (e) {}
+  });
+})();
+
+// Copy the install command. The label states what happened, in the same
+// vocabulary as the control that did it.
+(function () {
+  var btn = document.getElementById('copy');
+  btn.addEventListener('click', function () {
+    var text = document.getElementById('cmd-text').textContent;
+    navigator.clipboard.writeText(text).then(function () {
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+    }, function () {
+      btn.textContent = 'Press Ctrl+C';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 2400);
+    });
+  });
+})();
+</script>
+</body>
+</html>
