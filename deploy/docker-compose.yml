@@ -1,0 +1,74 @@
+# Reference deployment: router + Cloudflare tunnel, no published port.
+#
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Run from the REPO ROOT so the build context resolves.
+
+services:
+  router:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+
+    # NOTE: no `ports:` mapping. The tunnel reaches the router over the compose
+    # network, so the router is never bound to a host interface. Adding
+    # `ports: ["4500:4500"]` publishes an API that can spawn processes and open
+    # a shell — on a cloud box that is the whole attack surface, exposed. Use
+    # `docker compose exec` for local access instead.
+    expose:
+      - "4500"
+
+    environment:
+      # Leave ROUTER_AUTH_TOKEN UNSET to keep runtime key management (named,
+      # scoped, individually revocable keys created from /settings). Setting it
+      # here switches the UI to "deployment-managed" and disables that, giving
+      # you one shared secret that is also a terminal credential. See README.
+      # ROUTER_AUTH_TOKEN: ${ROUTER_AUTH_TOKEN}
+
+      # Long-lived credential for the `claude` CLI. Generated on a machine with
+      # a browser via `claude setup-token` — the interactive OAuth flow cannot
+      # complete on a headless box.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?set in deploy/.env}
+
+      # Public origin the channel subprocesses POST replies back to. The
+      # default (http://127.0.0.1:4500) is correct here because those
+      # subprocesses run inside THIS container, not outside it. Only override
+      # if that stops being true.
+      # ROUTER_CALLBACK_BASE_URL:
+
+      # Cold starts are slower on a small VPS than on a laptop, and this
+      # timeout covers `claude` boot -> .mcp.json read -> channel subprocess
+      # spawn -> MCP handshake -> port bind. Raise it before suspecting a bug.
+      ROUTER_CHANNEL_HEALTH_TIMEOUT_MS: "60000"
+
+    volumes:
+      # Key hashes, PIN hash + unlock secret, and the session snapshot. Lose
+      # this and every API key is gone; the router will refuse to start unless
+      # ROUTER_AUTH_TOKEN is set, since it would be a non-loopback bind with no
+      # credential.
+      - router-data:/home/router/.agent-session-router
+
+      # Claude Code's own state: credentials AND the transcripts under
+      # ~/.claude/projects/. Resume reads those, so without this volume every
+      # container restart silently makes every session non-resumable.
+      - claude-home:/home/router/.claude
+
+      # The only directory sessions may be rooted at (ROUTER_ALLOWED_ROOTS).
+      # Clone repos in here — on a cloud box there is no "my projects folder",
+      # which is the real product change in moving off a laptop.
+      - workspace:/home/router/workspace
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    # Ingress (hostname -> http://router:4500) is configured in the Cloudflare
+    # dashboard for a named tunnel, not in a local file.
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?set in deploy/.env}
+    depends_on:
+      - router
+
+volumes:
+  router-data:
+  claude-home:
+  workspace:
