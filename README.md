@@ -1,5 +1,11 @@
 # agent-session-router
 
+[![npm](https://img.shields.io/npm/v/agent-session-router?color=555&labelColor=222)](https://www.npmjs.com/package/agent-session-router)
+[![license](https://img.shields.io/badge/license-MIT-555?labelColor=222)](./LICENSE)
+[![node](https://img.shields.io/badge/node-%3E%3D20-555?labelColor=222)](https://nodejs.org)
+
+**[anish98821.github.io/agent-session-router](https://anish98821.github.io/agent-session-router/)**
+
 An agent-agnostic webhook router: external systems (CI, monitoring alerts, chat
 platforms, arbitrary webhooks) POST an event to a specific running AI coding
 CLI session, and the router delivers it in. Optionally, the session's reply is
@@ -54,9 +60,13 @@ port, so channel replies find the right instance.
 ### Platform support
 
 This package is the **run-it-on-your-own-machine** path — local development and
-personal self-hosting. It is deliberately not the production/remote deployment
-story; that needs a container image carrying the `claude` CLI, its credentials
-and a working TTY, which doesn't exist yet (see *What's not built yet*).
+personal self-hosting.
+
+For running it on a Linux box or in a container, `deploy/` carries a reference
+Dockerfile, a compose file and notes on the two credentials involved. Treat it
+as a **sketch that has not been run yet**: it is traced against the source but
+no image has been built from it. `deploy/README.md` lists exactly what is
+unverified.
 
 | Platform | Install |
 |---|---|

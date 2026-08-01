@@ -2,6 +2,26 @@
   "name": "agent-session-router",
   "version": "0.1.0",
   "description": "Agent-agnostic webhook router that pushes external events into running AI coding CLI sessions (Claude Code, Codex).",
+  "keywords": [
+    "claude-code",
+    "webhook",
+    "mcp",
+    "ai-agents",
+    "cli",
+    "session-manager",
+    "node-pty",
+    "devtools"
+  ],
+  "license": "MIT",
+  "author": "Anish U",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Anish98821/agent-session-router.git"
+  },
+  "homepage": "https://anish98821.github.io/agent-session-router/",
+  "bugs": {
+    "url": "https://github.com/Anish98821/agent-session-router/issues"
+  },
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -10,7 +30,8 @@
   "files": [
     "dist",
     "public",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "npm run build:server && npm run build:webui",
