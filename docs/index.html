@@ -9,22 +9,33 @@
 <meta property="og:description" content="Route anything into the session that should handle it. Many input points converge on one router, which delivers each event to one addressed live session." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://anish98821.github.io/agent-session-router/" />
-<meta name="twitter:card" content="summary" />
+<meta property="og:image" content="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/banner.png" />
+<meta name="twitter:card" content="summary_large_image" />
 <link rel="canonical" href="https://anish98821.github.io/agent-session-router/" />
-<!-- Inline SVG mark: the signal path reduced to four hops, the last one live.
-     Data URI so this page stays a single file. -->
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0c10'/%3E%3Cpath d='M6 16h20' stroke='%23212936' stroke-width='2'/%3E%3Ccircle cx='7' cy='16' r='2.5' fill='%238b94a5'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%238b94a5'/%3E%3Ccircle cx='25' cy='16' r='3.5' fill='%235eead4'/%3E%3C/svg%3E" />
+<!-- The supplied mark. Kept as artwork rather than redrawn: the ink is
+     re-coloured per theme and the white background made transparent, so the
+     brand circle survives in both. See assets/README for how they're made. -->
+<link rel="icon" type="image/png" href="assets/icon-on-dark.png" media="(prefers-color-scheme: dark)" />
+<link rel="icon" type="image/png" href="assets/icon-on-light.png" media="(prefers-color-scheme: light)" />
+<link rel="apple-touch-icon" href="assets/icon-on-light.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <!-- The app bundles its fonts because it must work offline on localhost.
-     This page has no such constraint, so the CDN is the simpler choice here. -->
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet" />
+     This page has no such constraint, so the CDN is the simpler choice here.
+     Grenze is the wordmark's face, so it becomes the display voice here. -->
+<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet" />
 <style>
 /* ─────────────────────────────────────────────────────────────────────────
-   THE ONE RULE, carried over from webui/src/index.css:
-   saturated colour means exactly one thing — session state. Chrome, buttons,
-   borders and text are greyscale. There is no brand accent hue, deliberately.
-   If you are about to add a coloured button here, don't.
+   COLOUR RULE — an amendment to webui/src/index.css, not a contradiction.
+   The app has no brand hue because everything in it is a session. This page
+   is not the app, so it carries exactly TWO saturated meanings and no more:
+
+     --brand (#06b5e1, from the mark)  = the router itself, and the identity
+     --running / --starting / --stopped = session state, as in the app
+
+   They never collide, because the router is not a session. Blue appears on
+   the logo, the focus ring, and the router node in the diagram; nowhere else.
+   A third saturated colour, or a blue button, breaks both halves at once.
    ───────────────────────────────────────────────────────────────────────── */
 :root {
   --void: #0a0c10;      /* blue-black, not neutral: chrome reads as chassis */
@@ -33,6 +44,7 @@
   --rule: #212936;
   --ink: #e8ecf2;
   --ink-dim: #8b94a5;
+  --brand: #06b5e1;     /* sampled from the supplied artwork, not eyeballed */
   --running: #5eead4;
   --starting: #f5b944;
   --stopped: #5a6675;
@@ -47,7 +59,10 @@
   --ink: #0f141a;
   --ink-dim: #5c6675;
   /* Darkened deliberately: the dark teal and amber fail contrast on white,
-     which matters more here than usual because status is carried by colour. */
+     which matters more here than usual because status is carried by colour.
+     --brand is darkened for the same reason when used as text or a rule; the
+     mark itself keeps the true #06b5e1 in both themes, since it is artwork. */
+  --brand: #0784a4;
   --running: #0d9488;
   --starting: #b45309;
   --stopped: #64748b;
@@ -56,10 +71,21 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --void: #fbfcfd; --chassis: #ffffff; --lift: #f1f4f8; --rule: #e3e8ef;
-    --ink: #0f141a; --ink-dim: #5c6675;
+    --ink: #0f141a; --ink-dim: #5c6675; --brand: #0784a4;
     --running: #0d9488; --starting: #b45309; --stopped: #64748b;
     color-scheme: light;
   }
+}
+
+/* Theme-swapped artwork. <picture> only reacts to prefers-color-scheme, which
+   would ignore the manual toggle, so the two variants are plain <img> swapped
+   by the same selectors the tokens above use. */
+.on-light { display: none; }
+:root[data-theme="light"] .on-dark { display: none; }
+:root[data-theme="light"] .on-light { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .on-dark { display: none; }
+  :root:not([data-theme="dark"]) .on-light { display: block; }
 }
 
 * { box-sizing: border-box; }
@@ -78,11 +104,22 @@ body {
   text-rendering: optimizeLegibility;
 }
 .prose { font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; line-height: 1.65; }
+/* Three voices, each with one job:
+   Grenze  — display. The wordmark's own face, so headlines are set in the
+             logo's voice rather than beside it. Used only at large sizes,
+             where its angular flares read as character instead of noise.
+   Mono    — data and controls: ids, ports, paths, code, eyebrows, buttons.
+   Sans    — prose only. */
+.display {
+  font-family: "Grenze", ui-serif, Georgia, serif;
+  font-weight: 500;
+  letter-spacing: 0;
+}
 a { color: inherit; text-decoration: none; }
 a:focus-visible, button:focus-visible {
-  outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px;
+  outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 3px;
 }
-::selection { background: var(--ink); color: var(--void); }
+::selection { background: var(--brand); color: #fff; }
 
 .wrap { max-width: 1000px; margin: 0 auto; padding: 0 28px; }
 @media (max-width: 640px) { .wrap { padding: 0 18px; } }
@@ -96,9 +133,17 @@ a:focus-visible, button:focus-visible {
   -webkit-backdrop-filter: blur(10px) saturate(1.3);
 }
 .top-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; }
-.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.brand-mark { width: 13px; height: 13px; border-radius: 50%; background: var(--running); flex: none; }
-.brand-name { font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The topbar reproduces the supplied lockup: the mark, then the wordmark in
+   its own face. Deliberately not the banner image — live text stays crisp,
+   selectable and legible at 320px, where a scaled bitmap would not. */
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-mark { width: 26px; height: 26px; flex: none; }
+.brand-name {
+  font-family: "Grenze", ui-serif, Georgia, serif;
+  font-weight: 500; font-size: 20px; line-height: 1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (max-width: 400px) { .brand-name { font-size: 17px; } .brand-mark { width: 22px; height: 22px; } }
 .top-links { display: flex; align-items: center; gap: 6px; flex: none; }
 .tlink {
   color: var(--ink-dim); font-size: 13px; padding: 7px 10px; border-radius: var(--radius);
@@ -123,12 +168,14 @@ a:focus-visible, button:focus-visible {
 @media (max-width: 640px) { .hero { padding: 52px 0 0; } }
 h1 {
   margin: 0;
-  font-size: clamp(1.85rem, 5.6vw, 3.1rem);
+  font-family: "Grenze", ui-serif, Georgia, serif;
+  /* Grenze runs narrow and has a small x-height, so it needs more size and a
+     tighter leading than the mono setting it replaced. */
+  font-size: clamp(2.5rem, 7.4vw, 4.4rem);
   font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
-  /* 20ch keeps "handle it." on one line; at 17ch the "it." was orphaned. */
-  max-width: 20ch;
+  letter-spacing: -0.005em;
+  line-height: 1.02;
+  max-width: 18ch;
 }
 .hero-sub {
   margin: 22px 0 0; max-width: 60ch; color: var(--ink-dim); font-size: 16px;
@@ -206,9 +253,18 @@ h1 {
 .chip-soft .chip-dot { background: none; border: 1px solid var(--ink-dim); }
 
 .node-cell { display: flex; align-items: center; justify-content: center; }
+/* The one place blue appears in the diagram. It is the same node the mark
+   puts at the centre of its converging strokes — the router, which is not a
+   session, so it cannot be confused with the status colours around it. */
 .router-node {
   border: 1px solid var(--rule); border-radius: var(--radius);
   background: var(--lift); padding: 13px 15px; text-align: center;
+  position: relative;
+}
+.router-node::before {
+  content: ""; position: absolute; left: 50%; top: -5px; transform: translateX(-50%);
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--brand); box-shadow: 0 0 0 3px var(--chassis);
 }
 .router-node b { display: block; font-weight: 500; font-size: 13.5px; letter-spacing: -0.01em; }
 .router-node span { display: block; margin-top: 3px; font-size: 10.5px; color: var(--ink-dim); }
@@ -286,8 +342,10 @@ h1 {
 }
 .eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
 h2 {
-  margin: 0 0 16px; font-size: clamp(1.25rem, 2.6vw, 1.6rem);
-  font-weight: 500; letter-spacing: -0.02em; line-height: 1.25; max-width: 24ch;
+  margin: 0 0 16px;
+  font-family: "Grenze", ui-serif, Georgia, serif;
+  font-size: clamp(1.7rem, 3.6vw, 2.3rem);
+  font-weight: 500; letter-spacing: 0; line-height: 1.12; max-width: 22ch;
 }
 .lede { margin: 0; color: var(--ink-dim); max-width: 62ch; }
 
@@ -364,8 +422,9 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
 <header class="top">
   <div class="wrap top-in">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">agent-session-router</span>
+      <img class="brand-mark on-dark" src="assets/icon-on-dark.png" alt="" width="26" height="26" />
+      <img class="brand-mark on-light" src="assets/icon-on-light.png" alt="" width="26" height="26" />
+      <span class="brand-name">agent session router</span>
     </div>
     <nav class="top-links">
       <a class="tlink nav-jump" href="#how">How it works</a>

@@ -31,7 +31,8 @@
     "dist",
     "public",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "banner.png"
   ],
   "scripts": {
     "build": "npm run build:server && npm run build:webui",

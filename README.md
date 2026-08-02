@@ -1,10 +1,19 @@
-# agent-session-router
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-on-dark.png" />
+    <img src="docs/assets/banner-on-light.png" alt="agent session router" width="420" />
+  </picture>
+</p>
 
-[![npm](https://img.shields.io/npm/v/agent-session-router?color=555&labelColor=222)](https://www.npmjs.com/package/agent-session-router)
-[![license](https://img.shields.io/badge/license-MIT-555?labelColor=222)](./LICENSE)
-[![node](https://img.shields.io/badge/node-%3E%3D20-555?labelColor=222)](https://nodejs.org)
+<p align="center">
+  <a href="https://www.npmjs.com/package/agent-session-router"><img src="https://img.shields.io/npm/v/agent-session-router?color=06b5e1&labelColor=222" alt="npm" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-555?labelColor=222" alt="MIT" /></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D20-555?labelColor=222" alt="Node 20+" /></a>
+</p>
 
-**[anish98821.github.io/agent-session-router](https://anish98821.github.io/agent-session-router/)**
+<p align="center">
+  <a href="https://anish98821.github.io/agent-session-router/"><strong>anish98821.github.io/agent-session-router</strong></a>
+</p>
 
 An agent-agnostic webhook router: external systems (CI, monitoring alerts, chat
 platforms, arbitrary webhooks) POST an event to a specific running AI coding
