@@ -23,7 +23,7 @@
 <!-- The app bundles its fonts because it must work offline on localhost.
      This page has no such constraint, so the CDN is the simpler choice here.
      Grenze is the wordmark's face, so it becomes the display voice here. -->
-<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
 <style>
 /* ─────────────────────────────────────────────────────────────────────────
    COLOUR RULE — an amendment to webui/src/index.css, not a contradiction.
@@ -103,18 +103,42 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-.prose { font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; line-height: 1.65; }
 /* Three voices, each with one job:
-   Grenze  — display. The wordmark's own face, so headlines are set in the
-             logo's voice rather than beside it. Used only at large sizes,
-             where its angular flares read as character instead of noise.
-   Mono    — data and controls: ids, ports, paths, code, eyebrows, buttons.
-   Sans    — prose only. */
+   Grenze      — display. The wordmark's own face, so headlines are set in the
+                 logo's voice rather than beside it. Used ONLY at large sizes:
+                 it is condensed with a small x-height and flared, angular
+                 terminals, which read as character at 70px and as noise at 15.
+                 Body copy must never be set in it.
+   Plex Serif  — prose. Serif so the page reads as one idea with the wordmark,
+                 but a *text* serif rather than the display one. It is also a
+                 sibling of the mono below, so the two share metrics and design
+                 DNA and the working text stays a single system.
+   Plex Mono   — data and controls: ids, ports, paths, code, eyebrows, buttons.
+
+   Plex Sans used to hold the prose role and now has no consumer, so it is
+   dropped from the font request rather than left loading unused. */
+.prose {
+  font-family: "IBM Plex Serif", ui-serif, Georgia, serif;
+  line-height: 1.62;
+  /* Plex Serif sets a touch smaller on the body than Plex Sans did at the
+     same nominal size, so the base ticks up to hold the same reading colour.
+     Components that set their own size (.panel p, .fan-note) are unaffected. */
+  font-size: 15.5px;
+}
 .display {
   font-family: "Grenze", ui-serif, Georgia, serif;
   font-weight: 500;
   letter-spacing: 0;
 }
+/* Required, not tidiness: the UA stylesheet sets code/pre/kbd/samp to
+   `monospace`, which beats the inherited body font — so every code block was
+   rendering in the browser's default mono, not Plex Mono. Invisible while the
+   body was also mono; obvious once prose became serif. */
+code, pre, kbd, samp { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* Mono runs optically larger than serif at the same size, so inline code is
+   pulled back to sit on the prose line rather than shout over it. Scoped to
+   .prose so the code blocks, which set their own size, are untouched. */
+.prose code { font-size: 0.92em; }
 a { color: inherit; text-decoration: none; }
 a:focus-visible, button:focus-visible {
   outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 3px;
