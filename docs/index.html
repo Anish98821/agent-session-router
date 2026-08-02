@@ -121,8 +121,16 @@ a:focus-visible, button:focus-visible {
 }
 ::selection { background: var(--brand); color: #fff; }
 
-.wrap { max-width: 1000px; margin: 0 auto; padding: 0 28px; }
-@media (max-width: 640px) { .wrap { padding: 0 18px; } }
+/* .wrap owns the horizontal gutter and NOTHING else; .hero/.section own the
+   vertical rhythm and nothing else. They are composed on the same element
+   (class="wrap section"), so both must use single-axis properties — a
+   `padding:` shorthand in either one silently zeroes the other's axis. That
+   is exactly how the gutter was lost: `.section { padding: 96px 0 0 }` came
+   after `.wrap` at equal specificity and reset the sides to 0, which was
+   invisible on a wide screen because max-width left slack, and flush to the
+   edge on a phone. */
+.wrap { max-width: 1000px; margin: 0 auto; padding-left: 28px; padding-right: 28px; }
+@media (max-width: 640px) { .wrap { padding-left: 18px; padding-right: 18px; } }
 
 /* ------------------------------------------------------------ top bar --- */
 .top {
@@ -164,8 +172,8 @@ a:focus-visible, button:focus-visible {
 @media (max-width: 400px) { .tlink { padding: 7px 6px; font-size: 12.5px; } }
 
 /* --------------------------------------------------------------- hero --- */
-.hero { padding: 84px 0 0; }
-@media (max-width: 640px) { .hero { padding: 52px 0 0; } }
+.hero { padding-top: 84px; }
+@media (max-width: 640px) { .hero { padding-top: 52px; } }
 h1 {
   margin: 0;
   font-family: "Grenze", ui-serif, Georgia, serif;
@@ -330,11 +338,11 @@ h1 {
 .hero-links a:hover { color: var(--ink); border-bottom-color: var(--ink); }
 
 /* --------------------------------------------------------- sections --- */
-.section { padding: 96px 0 0; }
+.section { padding-top: 96px; }
 /* The top bar is sticky, so an anchor jump would otherwise land with the
    heading hidden underneath it. */
 .section, .hero { scroll-margin-top: 72px; }
-@media (max-width: 640px) { .section { padding: 68px 0 0; } }
+@media (max-width: 640px) { .section { padding-top: 68px; } }
 .eyebrow {
   display: flex; align-items: center; gap: 13px;
   font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase;
