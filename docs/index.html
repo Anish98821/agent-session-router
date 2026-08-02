@@ -24,6 +24,12 @@
      This page has no such constraint, so the CDN is the simpler choice here.
      Grenze is the wordmark's face, so it becomes the display voice here. -->
 <link href="https://fonts.googleapis.com/css2?family=Grenze:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+<script>
+  // Runs before first paint, so the reveal styles never flash visible->hidden.
+  // Gated on IntersectionObserver existing: if it doesn't, .js is never added
+  // and every [data-reveal] element simply stays visible.
+  if ('IntersectionObserver' in window) document.documentElement.classList.add('js');
+</script>
 <style>
 /* ─────────────────────────────────────────────────────────────────────────
    COLOUR RULE — an amendment to webui/src/index.css, not a contradiction.
@@ -91,6 +97,28 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ------------------------------------------------------- scroll reveal --- */
+/* The hidden state is scoped to html.js, which a script in <head> sets before
+   first paint. Without that gate a visitor with JS blocked, or a script that
+   throws before the observer is wired, gets a permanently invisible page —
+   the standard way this pattern fails. Content is visible by default; only a
+   browser that has proven it can animate is allowed to hide it. */
+.js [data-reveal] {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity .5s ease, transform .5s cubic-bezier(.22,.7,.2,1);
+  transition-delay: calc(var(--i, 0) * 65ms);
+  /* Paint hint only while the element is still waiting its turn. */
+  will-change: opacity, transform;
+}
+.js [data-reveal].is-in { opacity: 1; transform: none; will-change: auto; }
+
+/* Reduced motion still gets the fade, just no travel and no stagger — the
+   preference is about vestibular motion, not about content appearing. */
+@media (prefers-reduced-motion: reduce) {
+  .js [data-reveal] { transform: none; transition: opacity .01s linear; transition-delay: 0s; }
+}
 body {
   margin: 0;
   background: var(--void);
@@ -387,7 +415,11 @@ h2 {
 .panel {
   border: 1px solid var(--rule); border-radius: var(--radius);
   background: var(--chassis); padding: 20px;
+  transition: border-color .2s ease, background .2s ease;
 }
+/* Border only — no lift, no shadow. The cards are reference material, not
+   controls, so they acknowledge the pointer without pretending to be clickable. */
+.panel:hover { border-color: color-mix(in oklab, var(--brand) 35%, var(--rule)); }
 .panel h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; letter-spacing: -0.01em; }
 .panel p { margin: 0; font-size: 13.5px; color: var(--ink-dim); }
 .panel-tag {
@@ -771,7 +803,7 @@ agent-session-router --port 4500</code></pre>
 
 <footer>
   <div class="wrap foot-in">
-    <span>MIT · built for one operator, not a team</span>
+    <span>MIT</span>
     <span class="foot-links">
       <a href="https://github.com/Anish98821/agent-session-router">GitHub</a>
       <a href="https://www.npmjs.com/package/agent-session-router">npm</a>
@@ -796,6 +828,84 @@ agent-session-router --port 4500</code></pre>
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('asr-theme', next); } catch (e) {}
   });
+})();
+
+// Scroll reveal.
+//
+// Targets are tagged from script rather than by hand in the markup, so adding
+// a section later needs no extra attributes. Where a block is a grid or list,
+// its CHILDREN are tagged instead of the block itself — otherwise the cards
+// fade in as one slab and the stagger is lost.
+(function () {
+  if (!document.documentElement.classList.contains('js')) return;
+
+  // Any failure below un-gates the whole effect: dropping .js makes every
+  // [data-reveal] visible again. The worst outcome of a bug in here should be
+  // "no animation", never "no page".
+  try {
+    setup();
+  } catch (err) {
+    document.documentElement.classList.remove('js');
+    return;
+  }
+
+  function setup() {
+  var targets = [];
+  function collect(container) {
+    Array.prototype.forEach.call(container.children, function (el) {
+      if (el.matches('.grid3, .two, .steps')) {
+        Array.prototype.forEach.call(el.children, function (kid) { targets.push(kid); });
+      } else {
+        targets.push(el);
+      }
+    });
+  }
+  collect(document.querySelector('.hero'));
+  Array.prototype.forEach.call(document.querySelectorAll('.section'), collect);
+
+  targets.forEach(function (el) { el.setAttribute('data-reveal', ''); });
+
+  // Stagger restarts per group, so a section far down the page doesn't inherit
+  // a large delay from its position in the document.
+  var groups = new Map();
+  targets.forEach(function (el) {
+    var n = groups.get(el.parentElement) || 0;
+    el.style.setProperty('--i', String(Math.min(n, 6)));
+    groups.set(el.parentElement, n + 1);
+  });
+
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('is-in');
+      io.unobserve(entry.target); // reveal once; re-animating on scroll-back is noise
+    });
+  }, {
+    // Fire slightly before the element reaches the viewport edge, so the
+    // motion reads as "already arriving" rather than "caught mid-scroll".
+    rootMargin: '0px 0px -8% 0px',
+    threshold: 0.01,
+  });
+  targets.forEach(function (el) { io.observe(el); });
+
+  // Safety net: anything on screen but still hidden shortly after load — an
+  // element that never intersects because it sits in a collapsed or offscreen
+  // container — is shown outright rather than left blank.
+  //
+  // Note this deliberately does NOT force below-fold elements visible. A tab
+  // that is backgrounded at load runs no rendering lifecycle, so the observer
+  // delivers nothing and those stay hidden — which is correct, because nobody
+  // is looking at it. The lifecycle resumes when the tab is shown and the
+  // observer catches up on its own.
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      targets.forEach(function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.top < window.innerHeight && !el.classList.contains('is-in')) el.classList.add('is-in');
+      });
+    }, 400);
+  });
+  }
 })();
 
 // Copy the install command. The label states what happened, in the same
