@@ -4,9 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>agent-session-router — send events into a running agent session</title>
-<meta name="description" content="One router, many ways in. CI, monitoring, chat, the web UI and your own keystrokes each land in one specific live Claude Code session, addressed by id. Self-hosted, loopback by default." />
+<meta name="description" content="Always-on coding agents you can post to. CI, monitoring, chat, the web UI and your own keystrokes each land in one specific live Claude Code session, addressed by id. Self-hosted, loopback by default." />
 <meta property="og:title" content="agent-session-router" />
-<meta property="og:description" content="Route anything into the session that should handle it. Many input points converge on one router, which delivers each event to one addressed live session." />
+<meta property="og:description" content="Always-on coding agents you can post to. Many input points converge on one router, which delivers each event to one addressed live session." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://anish98821.github.io/agent-session-router/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/banner.png" />
@@ -150,7 +150,7 @@ body {
   line-height: 1.62;
   /* Plex Serif sets a touch smaller on the body than Plex Sans did at the
      same nominal size, so the base ticks up to hold the same reading colour.
-     Components that set their own size (.panel p, .fan-note) are unaffected. */
+     Components that set their own size (.panel p, .shot figcaption) are unaffected. */
   font-size: 15.5px;
 }
 .display {
@@ -272,8 +272,9 @@ h1 {
 }
 /* Equal fractional rows put each chip's centre at exactly (i + 0.5)/n of the
    column height — which is precisely where the wires are drawn to land. Change
-   a row count here and the SVG y-values must change with it. */
-.col-in { display: grid; grid-template-rows: repeat(6, 1fr); }
+   a row count here and the SVG y-values must change with it: five rows put
+   them at 10 / 30 / 50 / 70 / 90, six would put them at 8.33 / 25 / … */
+.col-in { display: grid; grid-template-rows: repeat(5, 1fr); }
 .col-out { display: grid; grid-template-rows: repeat(3, 1fr); }
 .gap-cell { position: relative; }
 .wires { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -284,33 +285,86 @@ h1 {
    The scale is close to uniform (~2x both axes) so the cost is only slightly
    thicker lines, which is why the widths below are tuned low. */
 .wire { fill: none; stroke: var(--rule); stroke-width: 1.1; }
-.wire-soft { stroke-dasharray: 3 4; opacity: .75; }
+/* THE CHOREOGRAPHY IS THE POINT, and it is the thing to preserve if any of
+   these numbers change. Every pulse belongs to an *event*: it travels in on
+   one sender's wire, the router acknowledges it, and only then does a pulse
+   leave for the session that event was addressed to. The first version ran
+   the two halves on unrelated delays, so packets arrived at the router and
+   unrelated ones left it — decorative, and quietly contradicting the claim
+   the diagram exists to make.
+
+   One cycle is 12s and carries TEN events, 1.2s apart, alternating between the
+   two running sessions. Travel time is also 1.2s, i.e. 10% of the cycle.
+
+     event i  starts 1.2i  →  reaches router 1.2i+1.2  →  lands 1.2i+2.4
+
+   THE INTERVAL EQUALLING THE TRAVEL TIME is what makes it read as continuous:
+   the reply to event i is still crossing the right half while event i+1 is
+   crossing the left, so both halves are always in motion and no packet ever
+   vanishes into a pause. Widen the interval past 1.2s and the diagram goes
+   back to alternating sides with a dead beat between, which is what it did
+   before.
+
+   The arithmetic also keeps the acknowledgements schedulable as plain evenly
+   spaced animations rather than hand-written multi-flash keyframes: the router
+   is hit every 1.2s and each session every 2.4s. Ten events over five wires
+   means each sender fires twice a cycle, 6s apart. Change the event count and
+   those periods stop dividing. */
 .pulse {
-  fill: none; stroke-width: 1.6; stroke-linecap: round;
+  fill: none; stroke-width: 1.7; stroke-linecap: round;
   /* pathLength="100" normalises every curve, so one dasharray works for all
      of them regardless of their real drawn length. */
-  stroke-dasharray: 9 100; stroke-dashoffset: 9;
-  animation: pulse 6s linear infinite;
+  stroke-dasharray: 12 100; stroke-dashoffset: 12;
+  /* Eased rather than linear: a packet that leans out of the sender and
+     settles into the router reads as delivery, not as a marquee. */
+  animation: pulse 12s cubic-bezier(.45,.05,.55,.95) infinite;
 }
 .pulse-in { stroke: var(--ink); }
 .pulse-out { stroke: var(--running); }
-/* The dash is visible over [-offset, -offset + 9] along a 100-unit path, so
+/* The dash is visible over [-offset, -offset + 12] along a 100-unit path, so
    these two values are the only ones that put it fully off each end:
-   +9 parks it just before the start, -100 just past the finish. Getting this
+   +12 parks it just before the start, -100 just past the finish. Getting this
    wrong does not look like a broken animation — it looks like a pulse that
    travels a short way and then sits there, which is how it shipped first. */
 @keyframes pulse {
-  0%   { stroke-dashoffset: 9; }
-  20%  { stroke-dashoffset: -100; }
+  0%   { stroke-dashoffset: 12; }
+  10%  { stroke-dashoffset: -100; }
   100% { stroke-dashoffset: -100; }
+}
+
+/* The acknowledgement half of the choreography. Scoped to .fan-grid so the
+   stacked mobile layout — which has no wires for these to answer — stays
+   still rather than blinking on a cadence with nothing arriving. */
+/* Sits exactly on the mark inside the box: 13px is .router-node's top padding,
+   so the ring is concentric with the logo it acknowledges. */
+.fan-grid .router-node::after {
+  content: ""; position: absolute; left: 50%; top: 13px; transform: translateX(-50%);
+  width: 24px; height: 24px; border-radius: 50%; pointer-events: none;
+  /* Arrivals are every 1.2s, so the period is 1.2s and the phase falls out —
+     no delay needed, since 1.2s ≡ 0 in a 1.2s cycle. */
+  animation: ack-router 1.2s linear infinite;
+}
+@keyframes ack-router {
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 70%, transparent); }
+  55%  { box-shadow: 0 0 0 8px color-mix(in oklab, var(--brand) 0%, transparent); }
+  100% { box-shadow: 0 0 0 8px color-mix(in oklab, var(--brand) 0%, transparent); }
+}
+/* .on only — the stopped session is never delivered to, so it never lights.
+   Even events land on the first session, odd ones on the second, which puts
+   them half a period apart. */
+.fan-grid .sess-dot.on { animation: ack-sess 2.4s linear infinite; }
+.fan-grid .col-out .sess:nth-child(1) .sess-dot.on { animation-delay: 0s; }
+.fan-grid .col-out .sess:nth-child(2) .sess-dot.on { animation-delay: 1.2s; }
+@keyframes ack-sess {
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--running) 65%, transparent); }
+  28%  { box-shadow: 0 0 0 6px color-mix(in oklab, var(--running) 0%, transparent); }
+  100% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--running) 0%, transparent); }
 }
 
 .chip { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
 .col-in .chip { justify-content: flex-end; text-align: right; }
 .chip-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-dim); flex: none; }
-.chip-soft { color: var(--ink-dim); }
-.chip-soft .chip-dot { background: none; border: 1px solid var(--ink-dim); }
 
 .node-cell { display: flex; align-items: center; justify-content: center; }
 /* The one place blue appears in the diagram. It is the same node the mark
@@ -320,14 +374,20 @@ h1 {
   border: 1px solid var(--rule); border-radius: var(--radius);
   background: var(--lift); padding: 13px 15px; text-align: center;
   position: relative;
+  display: flex; flex-direction: column; align-items: center;
 }
-.router-node::before {
-  content: ""; position: absolute; left: 50%; top: -5px; transform: translateX(-50%);
-  width: 9px; height: 9px; border-radius: 50%;
-  background: var(--brand); box-shadow: 0 0 0 3px var(--chassis);
-}
+/* The mark itself sits inside the node, so the thing every wire converges on
+   is the product rather than a generic dot — which is also what the artwork is
+   a picture of. Kept as the supplied bitmap and swapped per theme, exactly
+   like the topbar lockup. */
+/* NOTE the missing `display`. Setting it here would be a later, equally
+   specific rule than `.on-light { display: none }`, so it wins and BOTH theme
+   variants of the mark render — which showed up as a stray dot under the logo,
+   the light artwork sitting on the dark node. The node is a flex column
+   instead, which blockifies whichever variant is visible without touching
+   display at all. */
+.router-mark { width: 24px; height: 24px; margin-bottom: 7px; }
 .router-node b { display: block; font-weight: 500; font-size: 13.5px; letter-spacing: -0.01em; }
-.router-node span { display: block; margin-top: 3px; font-size: 10.5px; color: var(--ink-dim); }
 
 .sess { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
 .sess-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--stopped); }
@@ -345,7 +405,6 @@ h1 {
 }
 .stack-ins { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .pill { border: 1px solid var(--rule); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; }
-.pill-soft { color: var(--ink-dim); border-style: dashed; }
 .funnel { height: 20px; position: relative; }
 .funnel::before {
   content: ""; position: absolute; left: 12%; right: 12%; top: 0;
@@ -359,13 +418,13 @@ h1 {
 .stack-outs { display: grid; gap: 8px; justify-items: center; }
 .fan-stack .router-node { max-width: 200px; margin: 0 auto; }
 
-.fan-note {
-  margin: 22px 0 0; padding-top: 15px; border-top: 1px solid var(--rule);
-  font-size: 12.5px; color: var(--ink-dim);
-}
-.fan-note b { color: var(--ink); font-weight: 500; }
 
-@media (prefers-reduced-motion: reduce) { .pulse { animation: none; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pulse { animation: none; opacity: 0; }
+  /* The acknowledgements have to go with them, or the router and the session
+     dots keep flashing for traffic that is no longer shown arriving. */
+  .fan-grid .router-node::after, .fan-grid .sess-dot.on { animation: none; }
+}
 
 /* ----------------------------------------------------------- install --- */
 .cmd {
@@ -541,12 +600,13 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
   <section class="wrap hero">
     <h1>Route anything into the session that should handle it.</h1>
     <p class="hero-sub prose">
-      CI, monitoring, chat and your own keystrokes all land in <strong>one
-      specific live coding session</strong>, addressed by id.
+      An always-on coding agent you can post to. CI, monitoring, chat and your
+      own keystrokes all land in <strong>one specific live session</strong>,
+      addressed by id.
     </p>
 
     <div class="fan">
-      <div role="img" aria-label="Six input points — CI, monitoring, chat, the web UI, a terminal, and a planned Chrome extension — all converge on one router at port 4500. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
+      <div role="img" aria-label="Five input points — CI, monitoring, chat, the web UI and a terminal — all converge on one router at port 4500. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
 
         <!-- Wide layout: the fan. Wire endpoints are derived from the grid row
              fractions, so nothing here is measured by hand. -->
@@ -557,32 +617,40 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
             <div class="chip"><span class="chip-label">chat</span><span class="chip-dot"></span></div>
             <div class="chip"><span class="chip-label">web UI</span><span class="chip-dot"></span></div>
             <div class="chip"><span class="chip-label">terminal</span><span class="chip-dot"></span></div>
-            <div class="chip chip-soft"><span class="chip-label">chrome ext</span><span class="chip-dot"></span></div>
           </div>
 
           <div class="gap-cell">
             <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <g>
-                <path class="wire" d="M0,8.33 C55,8.33 45,50 100,50"/>
-                <path class="wire" d="M0,25 C55,25 45,50 100,50"/>
-                <path class="wire" d="M0,41.67 C55,41.67 45,50 100,50"/>
-                <path class="wire" d="M0,58.33 C55,58.33 45,50 100,50"/>
-                <path class="wire" d="M0,75 C55,75 45,50 100,50"/>
-                <path class="wire wire-soft" d="M0,91.67 C55,91.67 45,50 100,50"/>
-                <!-- Irregular delays on purpose: real senders don't take turns. -->
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s"    d="M0,8.33 C55,8.33 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s"  d="M0,25 C55,25 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.1s"  d="M0,41.67 C55,41.67 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s"  d="M0,58.33 C55,58.33 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.3s"  d="M0,75 C55,75 45,50 100,50"/>
+                <path class="wire" d="M0,10 C55,10 45,50 100,50"/>
+                <path class="wire" d="M0,30 C55,30 45,50 100,50"/>
+                <path class="wire" d="M0,50 L100,50"/>
+                <path class="wire" d="M0,70 C55,70 45,50 100,50"/>
+                <path class="wire" d="M0,90 C55,90 45,50 100,50"/>
+                <!-- Ten events, 1.2s apart: each wire fires twice a cycle, 6s
+                     apart. Every delay here is answered by an out-pulse 1.2s
+                     later in the second SVG, and the interval equals the travel
+                     time, so the answer to one event is still crossing the right
+                     half while the next event crosses the left. -->
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s"    d="M0,10 C55,10 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:6s"    d="M0,10 C55,10 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s"  d="M0,30 C55,30 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:7.2s"  d="M0,30 C55,30 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s"  d="M0,50 L100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:8.4s"  d="M0,50 L100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.6s"  d="M0,70 C55,70 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:9.6s"  d="M0,70 C55,70 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.8s"  d="M0,90 C55,90 45,50 100,50"/>
+                <path class="pulse pulse-in" pathLength="100" style="animation-delay:10.8s" d="M0,90 C55,90 45,50 100,50"/>
               </g>
             </svg>
           </div>
 
           <div class="node-cell">
             <div class="router-node">
+              <img class="router-mark on-dark" src="assets/icon-on-dark.png" alt="" width="24" height="24" />
+              <img class="router-mark on-light" src="assets/icon-on-light.png" alt="" width="24" height="24" />
               <b>router</b>
-              <span>:4500</span>
             </div>
           </div>
 
@@ -591,11 +659,22 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
               <g>
                 <path class="wire" d="M0,50 C55,50 45,16.67 100,16.67"/>
                 <path class="wire" d="M0,50 L100,50"/>
-                <!-- Dashed, and never pulsed: a stopped session is refused. -->
-                <path class="wire wire-soft" d="M0,50 C55,50 45,83.33 100,83.33"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:.55s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.9s" d="M0,50 L100,50"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.6s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <!-- Drawn, but never pulsed: a stopped session is refused, so
+                     the route exists and nothing travels down it. -->
+                <path class="wire" d="M0,50 C55,50 45,83.33 100,83.33"/>
+                <!-- Each is 1.2s behind the in-pulse it answers. Odd and even
+                     events alternate between the two running sessions, which is
+                     what gives each of them an even 2.4s cadence. -->
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:1.2s"  d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:3.6s"  d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:6s"    d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:8.4s"  d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:10.8s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.4s"  d="M0,50 L100,50"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.8s"  d="M0,50 L100,50"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:7.2s"  d="M0,50 L100,50"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:9.6s"  d="M0,50 L100,50"/>
+                <path class="pulse pulse-out" pathLength="100" style="animation-delay:0s"    d="M0,50 L100,50"/>
               </g>
             </svg>
           </div>
@@ -615,10 +694,13 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
             <span class="pill">chat</span>
             <span class="pill">web UI</span>
             <span class="pill">terminal</span>
-            <span class="pill pill-soft">chrome ext</span>
           </div>
           <div class="funnel"></div>
-          <div class="router-node"><b>router</b><span>:4500</span></div>
+          <div class="router-node">
+            <img class="router-mark on-dark" src="assets/icon-on-dark.png" alt="" width="24" height="24" />
+            <img class="router-mark on-light" src="assets/icon-on-light.png" alt="" width="24" height="24" />
+            <b>router</b>
+          </div>
           <div class="funnel funnel-down"></div>
           <div class="stack-outs">
             <span class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span></span>
@@ -628,10 +710,6 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
         </div>
       </div>
 
-      <p class="fan-note prose">
-        Dashed is not built yet. A stopped session receives nothing — posting to
-        one answers <b>409</b>.
-      </p>
     </div>
 
     <div class="cmd">
