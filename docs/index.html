@@ -475,6 +475,39 @@ td:first-child { white-space: nowrap; }
 .req li { padding: 9px 0 9px 20px; border-bottom: 1px solid var(--rule); position: relative; }
 .req li::before { content: ""; position: absolute; left: 2px; top: 17px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-dim); }
 
+/* ------------------------------------------------------------- shots --- */
+/* Screenshots carry the claims the copy used to spell out, which is the whole
+   reason this page could lose two thirds of its prose. They are real captures
+   of a running router — the ids, ports and pids in them belong to a live
+   session — so they must never be replaced with a mockup. */
+.shot { margin: 30px 0 0; }
+.shot img {
+  display: block; width: 100%; height: auto;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--chassis);
+}
+.shot figcaption { margin-top: 13px; font-size: 12.5px; color: var(--ink-dim); max-width: 70ch; }
+.shot figcaption b { color: var(--ink); font-weight: 500; }
+/* The phone capture is 390px wide at 1x — upscaled, it just looks blurry. */
+.shot-narrow { max-width: 330px; }
+
+/* --------------------------------------------------------------- faq --- */
+/* Every caveat that used to sit in the reading path lives here instead. It is
+   <details>, so the answers are in the DOM for search and for anyone who wants
+   them, and out of the way of everyone who does not. */
+.faq { margin-top: 30px; border-top: 1px solid var(--rule); }
+.faq details { border-bottom: 1px solid var(--rule); }
+.faq summary {
+  cursor: pointer; padding: 15px 0; font-size: 13.5px;
+  display: flex; gap: 12px; align-items: baseline;
+  list-style: none; /* Firefox */
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::before { content: "+"; color: var(--ink-dim); flex: none; width: 10px; }
+.faq details[open] summary::before { content: "\2013"; }
+.faq summary:hover { color: var(--ink); }
+.faq .a { margin: 0 0 18px; padding-left: 22px; font-size: 13.5px; color: var(--ink-dim); max-width: 72ch; }
+
 footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 52px; }
 .foot-in { display: flex; flex-wrap: wrap; gap: 14px 22px; justify-content: space-between; font-size: 12.5px; color: var(--ink-dim); }
 .foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
@@ -508,10 +541,8 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
   <section class="wrap hero">
     <h1>Route anything into the session that should handle it.</h1>
     <p class="hero-sub prose">
-      CI, monitoring, chat, the web UI, your own keystrokes — <strong>every
-      input point lands in one specific live coding session</strong>, addressed
-      by id. Not a new process. Not a file the agent has to be told to read. The
-      reply comes back to your callback URL.
+      CI, monitoring, chat and your own keystrokes all land in <strong>one
+      specific live coding session</strong>, addressed by id.
     </p>
 
     <div class="fan">
@@ -598,10 +629,8 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       </div>
 
       <p class="fan-note prose">
-        Every sender addresses a session by id, so the router delivers to
-        <b>that</b> conversation and no other. Dashed means not built yet: the
-        Chrome extension is planned, and the stopped session receives nothing —
-        posting to one answers <b>409</b> rather than queueing.
+        Dashed is not built yet. A stopped session receives nothing — posting to
+        one answers <b>409</b>.
       </p>
     </div>
 
@@ -617,30 +646,39 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
     </p>
   </section>
 
+  <section class="wrap section" id="proof">
+    <p class="eyebrow">In the app</p>
+    <h2>An event arriving in a session.</h2>
+    <figure class="shot">
+      <img src="assets/shot-activity.png" width="1568" height="688" loading="lazy"
+           alt="The router's web UI. A rail on the left groups three running sessions under two projects. The detail pane shows a signal path reading webhook, router, channel port 61139, claude process 18924, and an activity timeline: an inbound CI failure, and the agent's reply naming the file that regressed." />
+      <figcaption class="prose">
+        A CI failure posted to a session id. The reply came from the agent
+        already open in that repo.
+      </figcaption>
+    </figure>
+  </section>
+
   <section class="wrap section" id="why">
     <p class="eyebrow">The problem</p>
     <h2>A running agent has no inbox.</h2>
     <p class="lede prose">
-      You have a Claude Code session open with all of its context loaded — the
-      files it has read, the reasoning it has done, the branch it is on. Then CI
-      fails. Today you read the alert yourself and paste it in. Every other
-      integration spawns a <em>fresh</em> agent that starts from nothing.
+      Your session already knows the repo. Every integration you bolt on starts
+      one that doesn't.
     </p>
     <div class="two">
       <div class="panel">
         <span class="panel-tag">Without a router</span>
         <h3>A new session, every time</h3>
         <p class="prose">
-          The webhook fires a script, the script starts an agent, the agent
-          re-reads the repo to rebuild what the session beside you already knew.
+          The webhook starts an agent that re-reads what yours already knew.
         </p>
       </div>
       <div class="panel">
         <span class="panel-tag">With one</span>
         <h3>The session you're already in</h3>
         <p class="prose">
-          The event is addressed to a session id. It lands in that conversation,
-          with its context intact, and you watch it arrive.
+          The event is addressed by id. It arrives with the context intact.
         </p>
       </div>
     </div>
@@ -648,43 +686,25 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
 
   <section class="wrap section" id="how">
     <p class="eyebrow">How it works</p>
-    <h2>Two independent lines into one session.</h2>
-    <p class="lede prose">
-      The router spawns the agent through a real pseudo-terminal, so there are
-      two ways in that never interfere: the <strong>channel</strong> carries
-      structured events for machines, and the <strong>terminal</strong> carries
-      keystrokes for you. Both are live at once.
-    </p>
+    <h2>Start a session, then post to its id.</h2>
 
     <ol class="steps">
       <li class="step">
         <div>
-          <h3>The router spawns the CLI itself, in a real TTY</h3>
-          <p class="prose">
-            Not a piped child process. Claude Code's Channels feature checks for
-            a genuine interactive terminal, so the router uses a pty — and
-            auto-accepts the two first-run prompts that only appear in one.
-          </p>
+          <h3>Start a session in a folder</h3>
+          <p class="prose">One POST. You get an id back.</p>
         </div>
       </li>
       <li class="step">
         <div>
-          <h3>Claude Code spawns the channel server</h3>
-          <p class="prose">
-            MCP servers are started <em>by</em> the agent, not from outside, so
-            the router writes a per-session config pointing at its own channel
-            script and lets the CLI launch it over stdio.
-          </p>
+          <h3>Point anything at that id</h3>
+          <p class="prose">CI, monitoring, a cron job, the web UI, a chat bot.</p>
         </div>
       </li>
       <li class="step">
         <div>
-          <h3>The channel binds a port, and that's the way in</h3>
-          <p class="prose">
-            Once bound, <code>POST /inject</code> pushes an event into the
-            conversation, and the agent's <code>reply</code> tool sends the
-            answer back out to your callback URL.
-          </p>
+          <h3>The answer comes back out</h3>
+          <p class="prose">To your <code>callback_url</code>, when the agent replies.</p>
         </div>
       </li>
     </ol>
@@ -703,6 +723,37 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
 
 <span class="c-run">202</span> <span class="c-dim">handed to the session</span></code></pre>
     </div>
+    <!-- docs/ carries .nojekyll, so a relative architecture.md is served as raw
+         text rather than rendered. Point at the blob URL, which renders. -->
+    <p class="hero-links" style="margin-top:26px">
+      <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/architecture.md">How it's wired underneath</a>
+      <span>pty, MCP channel, one port per session</span>
+    </p>
+  </section>
+
+  <section class="wrap section" id="terminal">
+    <p class="eyebrow">The other way in</p>
+    <h2>There's a terminal too.</h2>
+    <p class="lede prose">
+      Attach to the session's pty while webhooks keep arriving on the channel.
+    </p>
+    <div>
+      <figure class="shot">
+        <img src="assets/shot-terminal.png" width="1568" height="688" loading="lazy"
+             alt="The Terminal tab of the same session, showing Claude Code's own interface with the routed event and the line 'Replied on the channel', above a row of on-screen keys: Mode, Esc, Ctrl-C, arrows and modifiers." />
+        <figcaption class="prose">
+          The same event, in Claude Code's own interface.
+        </figcaption>
+      </figure>
+      <figure class="shot shot-narrow">
+        <img src="assets/shot-mobile.png" width="485" height="798" loading="lazy"
+             alt="The same router on a 390px-wide phone screen: a collapsed session rail behind a menu button, the signal path wrapped onto two lines, and the webhook endpoint with a copy button." />
+        <figcaption class="prose">
+          The key bar exists because a phone keyboard has no Esc or Shift+Tab,
+          and Shift+Tab is how you change permission mode.
+        </figcaption>
+      </figure>
+    </div>
   </section>
 
   <section class="wrap section" id="features">
@@ -711,27 +762,27 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
     <div class="grid3">
       <div class="panel">
         <h3>Browser terminal</h3>
-        <p class="prose">Attach to any session's pty from the web UI. Detaching never kills it. There's an on-screen key bar, because a phone keyboard has no Esc or Shift+Tab.</p>
+        <p class="prose">Attach to any session's pty. Detaching never kills it.</p>
       </div>
       <div class="panel">
         <h3>Scoped keys</h3>
-        <p class="prose">Give CI a <code>webhook</code> key that can post an event and nothing else — no session list, no filesystem, no terminal. Revoke them one at a time.</p>
+        <p class="prose">CI gets a key that can post events and nothing else.</p>
       </div>
       <div class="panel">
         <h3>Resume after a restart</h3>
-        <p class="prose">Relaunch a stopped session with its conversation intact and the same id, so senders and callbacks keep working. Offered only when the transcript is really on disk.</p>
+        <p class="prose">Same id, same conversation. Senders keep working.</p>
       </div>
       <div class="panel">
         <h3>Grouped by project</h3>
-        <p class="prose">Sessions are filed under their enclosing git repository. Derived on every boot, so there is nothing to create and nothing to keep in sync.</p>
+        <p class="prose">Filed under the enclosing git repo. Nothing to create.</p>
       </div>
       <div class="panel">
         <h3>Agent-agnostic core</h3>
-        <p class="prose">The registry, API and webhook ingestion know nothing about any specific CLI — they call a <code>SessionAdapter</code>. Claude Code ships working; Codex is a stub.</p>
+        <p class="prose">Claude Code ships working. Codex is a stub.</p>
       </div>
       <div class="panel">
         <h3>Loopback by default</h3>
-        <p class="prose">Binds <code>127.0.0.1</code> and refuses to start on a public interface without a key, rather than warning and continuing.</p>
+        <p class="prose">Binds <code>127.0.0.1</code>. Refuses a public bind with no key.</p>
       </div>
     </div>
   </section>
@@ -740,63 +791,109 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
     <p class="eyebrow">Before you expose it</p>
     <h2>This API spawns processes and hands out a shell.</h2>
     <p class="lede prose">
-      <code>POST /sessions</code> starts an agent with Bash and Edit at a
-      directory you choose, and the terminal socket is interactive access to it.
-      A mistake here is remote code execution, not a data leak — so the defaults
-      are closed and the refusals are hard failures.
+      A mistake here is remote code execution, not a data leak, so the defaults
+      are closed.
     </p>
-    <div class="note prose">
-      <strong>A token is defence in depth, not a substitute for an authenticating proxy.</strong>
-      If you publish this over a tunnel, put an identity layer such as Cloudflare
-      Access in front of the whole hostname as well. The router also refuses to
-      mint a first key, or to disable authentication, once it has been reached
-      through a proxy — because <code>cloudflared</code> connects from localhost,
-      so a loopback source address proves nothing.
+    <div class="two">
+      <div class="panel">
+        <h3>Closed by default</h3>
+        <p class="prose">Loopback bind, a <code>workDir</code> allowlist, and no public start without a key.</p>
+      </div>
+      <div class="panel">
+        <h3>Not a substitute for a proxy</h3>
+        <p class="prose">Publishing it? Put Cloudflare Access in front of the hostname too.</p>
+      </div>
     </div>
   </section>
 
   <section class="wrap section" id="install">
     <p class="eyebrow">Install</p>
     <h2>Run it on your own machine.</h2>
-    <p class="lede prose">
-      This is the self-hosting path — local development and personal use. It
-      binds loopback and needs no configuration to start.
-    </p>
 
 <pre><code>npm install -g agent-session-router
 agent-session-router --port 4500</code></pre>
 
     <p class="lede prose" style="margin-top:22px">
-      Then open <code>http://127.0.0.1:4500</code>. Flags each set the matching
-      <code>ROUTER_*</code> environment variable, so precedence is flag over env
-      over default and there is only ever one config path.
+      Then open <code>http://127.0.0.1:4500</code>.
     </p>
-
-    <div class="table-scroll">
-      <table>
-        <thead><tr><th>Platform</th><th>Install</th></tr></thead>
-        <tbody>
-          <tr><td>macOS (arm64/x64)</td><td>Prebuilt, no toolchain needed</td></tr>
-          <tr><td>Windows (arm64/x64)</td><td>Prebuilt, no toolchain needed</td></tr>
-          <tr><td>Linux (x64/arm64)</td><td>Compiles <code>node-pty</code> from source</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="note prose">
-      On Linux the install falls back to <code>node-gyp</code> and needs a build
-      toolchain present <strong>before</strong> you install — a stock
-      <code>node:*-slim</code> image or a minimal CI runner fails at install
-      time, not at runtime. Run
-      <code>apt-get install -y python3 build-essential</code> first, and use a
-      glibc base rather than Alpine: the native addon will not load against musl.
-    </div>
 
     <ul class="req prose">
       <li>Node.js 20 or newer</li>
       <li>The <code>claude</code> CLI on your <code>PATH</code></li>
       <li>A Claude account with Channels available (research preview at time of writing)</li>
+      <li>Prebuilt on macOS and Windows; Linux compiles <code>node-pty</code></li>
     </ul>
+  </section>
+
+  <section class="wrap section" id="faq">
+    <p class="eyebrow">FAQ</p>
+    <h2>Common questions.</h2>
+
+    <div class="faq">
+      <details>
+        <summary>Which agents does it support?</summary>
+        <p class="a prose">
+          Claude Code works today. The core — registry, REST API, webhook
+          ingestion — knows nothing about any specific CLI; it calls a
+          <code>SessionAdapter</code>. The Codex CLI adapter is a stub that
+          returns <code>501</code>.
+        </p>
+      </details>
+      <details>
+        <summary>Installing on Linux, or in Docker, fails at <code>npm install</code></summary>
+        <p class="a prose">
+          There's no prebuilt <code>node-pty</code> for your platform, so it
+          falls back to <code>node-gyp</code> and needs a toolchain present
+          <em>before</em> you install — a stock <code>node:*-slim</code> image
+          or a minimal CI runner won't have one. Run
+          <code>apt-get install -y python3 build-essential</code> first, and use
+          a glibc base rather than Alpine: the native addon will not load
+          against musl.
+        </p>
+      </details>
+      <details>
+        <summary>Can I put it on the public internet?</summary>
+        <p class="a prose">
+          It refuses to start on a non-loopback interface without a key. Add an
+          identity layer such as Cloudflare Access over the whole hostname as
+          well — a key is defence in depth, not a replacement for one. Note that
+          once the router has been reached through a proxy it will no longer
+          mint a first key or let you disable authentication, even from
+          localhost: <code>cloudflared</code> connects from localhost too, so a
+          loopback source address proves nothing about who is calling.
+        </p>
+      </details>
+      <details>
+        <summary>What survives restarting the router?</summary>
+        <p class="a prose">
+          The session record, its id and its conversation — <code>resume</code>
+          relaunches the agent on the same transcript, so senders and callbacks
+          keep working. Not carried over, and worth knowing: the pid, the
+          channel port and token, terminal scrollback, anything in flight at the
+          moment of the restart, and the event history. This is a relaunch, not
+          a reattach — the router owns the pty, so the old process died with it.
+        </p>
+      </details>
+      <details>
+        <summary>Does my code or my events go anywhere?</summary>
+        <p class="a prose">
+          No. The router is a process on your machine talking to a CLI on your
+          machine. It has no backend, no telemetry and no account. Outbound
+          traffic happens only when you set a <code>callback_url</code>, and
+          that goes where you point it.
+        </p>
+      </details>
+      <details>
+        <summary>Why a pseudo-terminal, rather than just spawning the CLI?</summary>
+        <p class="a prose">
+          Claude Code's Channels feature checks for a genuine interactive
+          terminal; a piped child process is treated as non-interactive and
+          errors out. The pty is also what makes the browser terminal possible.
+          The full picture is in
+          <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/architecture.md">architecture.md</a>.
+        </p>
+      </details>
+    </div>
   </section>
 
 </main>
