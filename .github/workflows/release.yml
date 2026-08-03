@@ -28,11 +28,6 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           cache: 'npm'
 
-      # Trusted Publishing needs npm >= 11.5.1 for OIDC support; node 22
-      # ships with an older npm.
-      - name: Upgrade npm
-        run: npm install -g npm@latest
-
       - name: Verify tag matches package.json version
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -53,6 +48,17 @@ jobs:
       - run: npm run build
 
       - run: npm test
+
+      # Deliberately AFTER install and test, not before. Trusted Publishing
+      # needs npm >= 11.5.1 for OIDC and node 22 ships something older, but
+      # current npm also blocks dependency install scripts by default
+      # ("install scripts blocked because they are not covered by
+      # allowScripts"). Upgrading first means node-pty never compiles its
+      # native module and 11 test files fail on a missing pty.node. Installing
+      # and testing on the bundled npm keeps this job identical to ci.yml;
+      # only the publish below needs the newer npm.
+      - name: Upgrade npm
+        run: npm install -g npm@latest
 
       # Uses npm Trusted Publishing (OIDC). No NPM_TOKEN required. The
       # id-token: write permission at the workflow level is what lets npm
