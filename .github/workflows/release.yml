@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create GitHub Release
+  id-token: write   # npm provenance
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Publish the package to public npmjs.com. `prepublishOnly` (defined in
+  # package.json) runs build:server + build:webui before the tarball is packed,
+  # so no explicit build step is needed here. That build is also what produces
+  # `public/`, which is in `files` but gitignored — it does not exist in a fresh
+  # checkout and must not be added to the repo.
+  # ---------------------------------------------------------------------------
+  publish-npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'npm'
+
+      # Trusted Publishing needs npm >= 11.5.1 for OIDC support; node 22
+      # ships with an older npm.
+      - name: Upgrade npm
+        run: npm install -g npm@latest
+
+      - name: Verify tag matches package.json version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag $TAG_VERSION does not match package.json version $PKG_VERSION" >&2
+            exit 1
+          fi
+
+      # node-pty has no Linux prebuild, so this compiles it from source. The
+      # ubuntu-latest image ships python3 and build-essential, which is what
+      # that needs — see the platform table in README.md.
+      - run: npm ci
+
+      - run: npm test
+
+      # Uses npm Trusted Publishing (OIDC). No NPM_TOKEN required. The
+      # id-token: write permission at the workflow level is what lets npm
+      # verify the caller. Trusted publisher must be configured on npmjs.com
+      # for the `agent-session-router` package → GitHub →
+      # Anish98821/agent-session-router → release.yml.
+      - name: Publish
+        run: npm publish --provenance --access public
+
+  # ---------------------------------------------------------------------------
+  # Create the GitHub Release with this version's CHANGELOG section as the
+  # release body.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Create GitHub Release
+    needs: [publish-npm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract this version's changelog section
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if ($2 == v) { found=1; next } }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          echo "--- release notes ---"
+          cat release-notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          draft: false
+          prerelease: false
