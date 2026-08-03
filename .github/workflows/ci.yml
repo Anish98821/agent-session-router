@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to the same branch makes an in-flight run obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Both platforms, because the code branches on them: the 0o600 mode in
+    # tokenStore is a no-op on win32, and the loopback/port handling in
+    # lib/net.ts behaves differently on Windows. ubuntu-latest is also what
+    # release.yml publishes from, so it has to stay green for a release to work.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # node-pty has no Linux prebuild, so on ubuntu this compiles from source.
+      # The runner image ships python3 and build-essential — see the platform
+      # table in README.md.
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      # Guards the release path: `npm publish` runs this same build via
+      # prepublishOnly, so a break here would only surface at tag time.
+      - run: npm run build
