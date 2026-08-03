@@ -47,6 +47,11 @@ jobs:
       # that needs — see the platform table in README.md.
       - run: npm ci
 
+      # `prepublishOnly` builds again during publish, but the tests need
+      # `public/` to exist before they run — it is gitignored vite output, and
+      # without it the tests that GET a page 404 on a fresh checkout.
+      - run: npm run build
+
       - run: npm test
 
       # Uses npm Trusted Publishing (OIDC). No NPM_TOKEN required. The

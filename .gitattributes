@@ -1,0 +1,14 @@
+# Check every text file out with LF, on every platform.
+#
+# This is not cosmetic. `bin/agent-session-router` points at dist/cli.js, whose
+# shebang npm's POSIX shim execs directly — a CRLF checkout on Windows turns
+# `#!/usr/bin/env node` into `#!/usr/bin/env node\r` and a global install dies
+# with "bad interpreter". Without this file, git's core.autocrlf default on
+# Windows silently reintroduces that on every clone.
+* text=auto eol=lf
+
+# Binary assets git must never touch.
+*.png binary
+*.woff binary
+*.woff2 binary
+*.ico binary

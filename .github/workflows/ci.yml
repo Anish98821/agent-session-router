@@ -39,8 +39,10 @@ jobs:
 
       - run: npm run typecheck
 
-      - run: npm test
-
-      # Guards the release path: `npm publish` runs this same build via
-      # prepublishOnly, so a break here would only surface at tag time.
+      # Must precede the tests. `public/` is vite output and is gitignored, so
+      # a fresh checkout has no index.html for express.static to serve and the
+      # tests that GET a page would 404. It only passes locally because a dev
+      # machine has a stale build lying around.
       - run: npm run build
+
+      - run: npm test
