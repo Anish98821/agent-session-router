@@ -60,12 +60,32 @@ jobs:
       - name: Upgrade npm
         run: npm install -g npm@latest
 
+      # Makes the job idempotent. 0.1.0 was published by hand, because npm's
+      # trusted publishing cannot perform a package's FIRST publish — the
+      # package has to exist before a trusted publisher can be configured
+      # against it. Without this guard, tagging that already-published version
+      # fails the job on "You cannot publish over the previously published
+      # versions", which then skips the release job below and leaves no GitHub
+      # Release at all. Re-running a tag is also just something that happens.
+      - name: Skip publish if this version is already on the registry
+        id: published
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NAME=$(node -p "require('./package.json').name")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already published — skipping publish"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # Uses npm Trusted Publishing (OIDC). No NPM_TOKEN required. The
       # id-token: write permission at the workflow level is what lets npm
       # verify the caller. Trusted publisher must be configured on npmjs.com
       # for the `agent-session-router` package → GitHub →
       # Anish98821/agent-session-router → release.yml.
       - name: Publish
+        if: steps.published.outputs.skip == 'false'
         run: npm publish --provenance --access public
 
   # ---------------------------------------------------------------------------
