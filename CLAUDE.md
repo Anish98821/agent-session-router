@@ -50,6 +50,39 @@ gate tied to `runOnboarding`). A plain piped child process gets treated as
 `--print`-style non-interactive and errors out. `processManager.ts` spawns
 via `pty.spawn(...)` for this reason.
 
+### `pty.spawn` needs an absolute path WITH its extension
+
+**node-pty does not walk `PATH`, and does not apply `PATHEXT`** — unlike
+`child_process.spawn`, it opens the exact name it is handed. So a bare
+`claude` fails with `File not found:` (the name after the colon is *empty*,
+because resolution produced nothing) even though `where claude` succeeds and
+the CLI runs fine in a shell.
+
+`findClaudeCommand()` used to call `where claude` purely as an existence
+check, discard its output and return the bare string `claude`. That worked
+only for as long as an extensionless `claude` file sat in a `PATH` directory
+— which the native installer used to ship alongside `claude.exe`. A Claude
+Code update (2026-08-06, v2.1.223) left only `claude.exe` in
+`~/.local/bin`, and **every new session immediately failed to start** with
+`Session failed to start … "File not found: "`. Nothing in this repo had
+changed.
+
+It now walks `PATH` itself, tries each `PATHEXT` extension, and returns an
+absolute path; `where`/`which` are gone. Two things to keep:
+
+- **Everything handed to `pty.spawn` must be absolute and carry its
+  extension.** The resolved name may be uppercase (`claude.EXE`) since
+  `PATHEXT` is uppercase — harmless on a case-insensitive filesystem, but
+  don't compare it to a lowercase literal.
+- **The invariant under test is "the result is executable", not "we found
+  something".** `test/unit/claudeSpawnConfig.test.ts` asserts the return
+  value is absolute *and* `statSync`s as a real file; verified to fail
+  against the old resolver.
+
+Note this is a whole class of breakage: an agent CLI updating itself
+underneath the router looks exactly like a router bug. The spawn log line
+records the resolved `command`, so check that first.
+
 ### Auto-accepted interactive dialogs
 
 Two prompts only appear in a real interactive TTY on first run per session:

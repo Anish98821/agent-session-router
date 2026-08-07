@@ -1,30 +1,71 @@
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as pty from 'node-pty';
 import { logger } from '../../lib/logger.js';
 
-/** Same discovery strategy as claude-code-web's ClaudeBridge.findClaudeCommand()
- * (C:\Projects\claude-code-web\src\claude-bridge.js) — check common install
- * locations, fall back to relying on PATH. */
-function findClaudeCommand(): string {
-  const candidates = [
-    'claude',
-    path.join(process.env.HOME ?? process.env.USERPROFILE ?? '/', '.claude', 'local', 'claude'),
-    path.join(process.env.HOME ?? process.env.USERPROFILE ?? '/', '.local', 'bin', 'claude'),
-    '/usr/local/bin/claude',
-    '/usr/bin/claude',
-  ];
+/** Candidate spellings of one executable path, most specific first.
+ *
+ * **node-pty does NOT apply PATHEXT, and does not walk PATH itself the way a
+ * shell does.** Handing it a bare `claude`, or an absolute path with no
+ * extension, fails with a bare `File not found:` (the name is empty in the
+ * message because the resolution produced nothing) — even when `where claude`
+ * succeeds, because the only file on disk is `claude.exe`. So every path this
+ * module hands to `pty.spawn` must be absolute *and* carry its extension. */
+function* executableVariants(candidate: string): Generator<string> {
+  if (process.platform !== 'win32') {
+    yield candidate;
+    return;
+  }
+  if (path.extname(candidate)) {
+    yield candidate;
+    return;
+  }
+  const pathext = process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM';
+  for (const ext of pathext.split(';')) {
+    if (ext) yield candidate + ext;
+  }
+}
 
-  for (const cmd of candidates) {
+function findExecutable(candidate: string): string | undefined {
+  for (const variant of executableVariants(candidate)) {
     try {
-      if (fs.existsSync(cmd)) return cmd;
-      execFileSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { stdio: 'ignore' });
-      return cmd;
+      if (!fs.statSync(variant).isFile()) continue;
+      // On POSIX a readable-but-not-executable file of the right name is a
+      // false positive; on win32 the extension is what confers executability.
+      if (process.platform !== 'win32') fs.accessSync(variant, fs.constants.X_OK);
+      return variant;
     } catch {
       continue;
     }
   }
+  return undefined;
+}
+
+/** Walk PATH ourselves rather than shelling out to `where`/`which`. The old
+ * version called `where` only to discard its output and return the bare name,
+ * which is precisely the string node-pty cannot resolve. */
+function searchPath(name: string): string | undefined {
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue;
+    const hit = findExecutable(path.join(dir, name));
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/** Resolve `claude` to an absolute executable path. PATH wins over the known
+ * install locations, so the operator's chosen install is the one that runs. */
+export function findClaudeCommand(): string {
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? '/';
+  const fallbacks = [
+    path.join(home, '.local', 'bin', 'claude'),
+    path.join(home, '.claude', 'local', 'claude'),
+    '/usr/local/bin/claude',
+    '/usr/bin/claude',
+  ];
+
+  const resolved = searchPath('claude') ?? fallbacks.map(findExecutable).find(Boolean);
+  if (resolved) return resolved;
 
   logger.warn('Claude command not found on PATH or common locations, defaulting to "claude"');
   return 'claude';
