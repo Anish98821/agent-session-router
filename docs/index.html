@@ -98,6 +98,27 @@
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
+/* Sleek scrollbar: thin, greyscale, matches the chrome-not-brand rule above.
+   `scrollbar-width` is scoped to browsers that DON'T support
+   ::-webkit-scrollbar (i.e. Firefox, where "thin" is the thinnest CSS can
+   get — there is no numeric override there). In Chromium/WebKit, the
+   standard scrollbar-width property takes precedence over the legacy
+   ::-webkit-scrollbar-* pseudo-elements whenever both are set on the same
+   element, which silently floors any pixel width back to the browser's
+   built-in "thin" size — so it has to be left unset there for the width
+   below to actually apply. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink-dim) 45%, transparent) transparent; }
+}
+::-webkit-scrollbar { width: 2px; height: 2px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--ink-dim) 45%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in oklab, var(--ink-dim) 75%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
+
 /* ------------------------------------------------------- scroll reveal --- */
 /* The hidden state is scoped to html.js, which a script in <head> sets before
    first paint. Without that gate a visitor with JS blocked, or a script that
@@ -205,11 +226,6 @@ a:focus-visible, button:focus-visible {
 }
 @media (max-width: 400px) { .brand-name { font-size: 17px; } .brand-mark { width: 22px; height: 22px; } }
 .top-links { display: flex; align-items: center; gap: 6px; flex: none; }
-.tlink {
-  color: var(--ink-dim); font-size: 13px; padding: 7px 10px; border-radius: var(--radius);
-  transition: color .15s, background .15s;
-}
-.tlink:hover { color: var(--ink); background: var(--lift); }
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; padding: 0;
@@ -220,8 +236,6 @@ a:focus-visible, button:focus-visible {
 /* The in-page jumps cost ~150px of a 320px bar and pushed the page sideways.
    GitHub and the theme toggle survive, since the sections are reachable by
    scrolling anyway. Measured, not guessed. */
-@media (max-width: 560px) { .nav-jump { display: none; } }
-@media (max-width: 400px) { .tlink { padding: 7px 6px; font-size: 12.5px; } }
 
 /* --------------------------------------------------------------- hero --- */
 .hero { padding-top: 84px; }
@@ -243,187 +257,211 @@ h1 {
 .hero-sub strong { color: var(--ink); font-weight: 500; }
 
 /* ----------------------------------------------- the signature element --- */
-/* The router thesis as a diagram: many independent input points converge on
-   one address, which then delivers to ONE specific session out of several.
-   Two things in it are load-bearing rather than decorative — the session dots
-   carry real status colour, and the stopped session never receives a pulse,
-   because the router refuses to deliver to a session that isn't running. */
-.fan {
-  margin: 46px 0 0;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--chassis);
-  padding: 24px 20px;
-}
-@media (max-width: 620px) { .fan { padding: 20px 14px; margin-top: 34px; } }
+/* The router thesis as a diagram: several independent senders converge on one
+   address, which then delivers to ONE specific session out of several. Two
+   things in it are load-bearing rather than decorative — the session dots
+   carry real status colour, and the stopped session never receives a packet,
+   because the router refuses to deliver to a session that isn't running.
 
-.fan-grid {
+   There is no panel around it. The nodes are glass and the only light in the
+   scene is a soft field behind the router, so the diagram sits ON the page
+   rather than in a box.
+
+   ONE set of nodes serves both orientations. The previous build had entirely
+   separate markup for narrow screens — different elements, different labels,
+   no icons — so a phone got a lesser drawing of the same idea, and the two
+   drifted every time one of them was edited. Now only the WIRES swap; the
+   nodes themselves re-flow. */
+.flow {
+  position: relative;
+  margin: 46px 0 0;
   display: grid;
-  /* The label columns take only the width their text needs, so the two wire
-     gaps absorb everything left over — the fan is the point, and it was
-     unreadable when the gaps were the fixed columns instead. Keeping the gaps
-     as real grid columns is what lets the SVG endpoints line up with the rows
-     without any measurement — see the note on grid-template-rows below. */
-  grid-template-columns: max-content minmax(48px,1fr) max-content minmax(48px,1fr) max-content;
+  grid-template-columns: max-content minmax(44px, 1fr) max-content minmax(44px, 1fr) max-content;
   align-items: stretch;
-  /* Gives the six input rows room to actually spread, so the convergence
-     reads as convergence rather than a bundle. */
-  min-height: 216px;
+  min-height: 240px;
 }
-/* Equal fractional rows put each chip's centre at exactly (i + 0.5)/n of the
+/* The scene's only light source. Glass needs something behind it or it reads
+   as a flat grey card — and this is the one place a brand hue appears in the
+   diagram, on the router, which is not a session. */
+.flow::before {
+  content: "";
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(640px, 100%); height: 264px; pointer-events: none;
+  background: radial-gradient(ellipse at center,
+              color-mix(in oklab, var(--brand) 15%, transparent), transparent 68%);
+  filter: blur(28px);
+}
+/* Equal fractional rows put each node's centre at exactly (i + 0.5)/n of the
    column height — which is precisely where the wires are drawn to land. Change
    a row count here and the SVG y-values must change with it: five rows put
-   them at 10 / 30 / 50 / 70 / 90, six would put them at 8.33 / 25 / … */
-.col-in { display: grid; grid-template-rows: repeat(5, 1fr); }
-.col-out { display: grid; grid-template-rows: repeat(3, 1fr); }
+   them at 10 / 30 / 50 / 70 / 90. */
+/* Half the router node, so the wires can be run to its CENTRE rather than to
+   its edge. The node is given an explicit size for exactly this reason: these
+   two numbers have to match it, and letting the text decide the width means
+   they silently stop matching when the label or the font changes. */
+.flow { --node-half-x: 43px; --node-half-y: 37px; }
+.col-in, .col-out { position: relative; display: grid; align-items: center; }
+.col-in { grid-template-rows: repeat(5, 1fr); justify-items: end; }
+.col-out { grid-template-rows: repeat(3, 1fr); justify-items: start; }
+/* Above the wires, because they now run underneath it. */
+.node-cell { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; }
+
+/* --------- the glass node: the one component the diagram is built from --- */
+.node {
+  position: relative;
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 11px; font-size: 12.5px; line-height: 1.3;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--ink) 11%, transparent);
+  background: color-mix(in oklab, var(--chassis) 62%, transparent);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ink) 8%, transparent),
+              0 2px 10px rgba(0, 0, 0, .22);
+}
+.node > svg { flex: none; color: var(--ink-dim); }
+.node-label { white-space: nowrap; }
+.node-sub { color: var(--ink-dim); font-size: 11px; white-space: nowrap; }
+@media (max-width: 900px) { .node-sub { display: none; } }
+
+/* Explicit box: --node-half-x / --node-half-y above must equal half of these,
+   and a text-sized node would drift away from them. */
+.node-router {
+  flex-direction: column; gap: 7px; padding: 0;
+  width: 86px; height: 74px; justify-content: center;
+}
+.router-mark { width: 26px; height: 26px; }
+.node-router b { font-weight: 500; font-size: 13.5px; letter-spacing: -0.01em; }
+
+.sess-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--stopped); }
+.sess-dot.on { background: var(--running); }
+.sess-id { font-weight: 500; }
+
+/* --------------------------------------------------------------- wires --- */
 .gap-cell { position: relative; }
-.wires { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-/* Deliberately NO vector-effect: non-scaling-stroke here, though the strokes
-   do get scaled by the viewBox. It is incompatible with pathLength — the dash
-   pattern stops being measured in the normalised 100-unit space, so the
-   travelling pulse becomes the 9/100 pattern tiled repeatedly down every wire.
-   The scale is close to uniform (~2x both axes) so the cost is only slightly
-   thicker lines, which is why the widths below are tuned low. */
-.wire { fill: none; stroke: var(--rule); stroke-width: 1.1; }
+/* Sized explicitly, NOT by insets. An <svg> is a replaced element, so when it
+   is absolutely positioned with auto width/height the offsets place it and its
+   intrinsic aspect ratio sizes it — a square viewBox in a 240px-tall row came
+   out 321px tall and every wire missed the node it was drawn to. Extend with
+   width/height, never by setting the opposite offset. */
+.wires { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+.wires-v { display: none; }
+/* THE WIRES RUN TO THE ROUTER'S CENTRE, NOT ITS EDGE, and the node is painted
+   over the top of them. Before this the inbound wire stopped at the node's left
+   edge and the outbound began at its right — a measured 83px apart — so a
+   packet arrived, vanished, and reappeared on the far side without ever
+   entering the router. With the ease-out tail you could see the arriving dot
+   and the departing one at the same time, which reads as the router answering
+   before it has received anything. Now both ends meet under the glass, so the
+   handoff happens at one point and is hidden by the node itself. */
+.gap-in  .wires-h { width: calc(100% + var(--node-half-x)); }
+.gap-out .wires-h { width: calc(100% + var(--node-half-x)); left: calc(var(--node-half-x) * -1); }
+.gap-in  .wires-v { height: calc(100% + var(--node-half-y)); }
+.gap-out .wires-v { height: calc(100% + var(--node-half-y)); top: calc(var(--node-half-y) * -1); }
+.wire { fill: none; stroke: color-mix(in oklab, var(--ink) 14%, transparent); stroke-width: 1.1; }
+
 /* THE CHOREOGRAPHY IS THE POINT, and it is the thing to preserve if any of
-   these numbers change. Every pulse belongs to an *event*: it travels in on
-   one sender's wire, the router acknowledges it, and only then does a pulse
-   leave for the session that event was addressed to. The first version ran
-   the two halves on unrelated delays, so packets arrived at the router and
-   unrelated ones left it — decorative, and quietly contradicting the claim
-   the diagram exists to make.
+   these numbers change. Every packet belongs to an *event*: it travels in on
+   one sender's wire and, 1.2s later, the answer leaves for the session that
+   event was addressed to. An earlier version ran the two halves on unrelated
+   delays, so packets arrived at the router and unrelated ones left it —
+   decorative, and quietly contradicting the claim the diagram exists to make.
 
    One cycle is 12s and carries TEN events, 1.2s apart, alternating between the
    two running sessions. Travel time is also 1.2s, i.e. 10% of the cycle.
 
-     event i  starts 1.2i  →  reaches router 1.2i+1.2  →  lands 1.2i+2.4
+     event i  starts 1.2i  ->  reaches router 1.2i+1.2  ->  lands 1.2i+2.4
 
    THE INTERVAL EQUALLING THE TRAVEL TIME is what makes it read as continuous:
    the reply to event i is still crossing the right half while event i+1 is
    crossing the left, so both halves are always in motion and no packet ever
    vanishes into a pause. Widen the interval past 1.2s and the diagram goes
-   back to alternating sides with a dead beat between, which is what it did
-   before.
+   back to alternating sides with a dead beat between.
 
-   The arithmetic also keeps the acknowledgements schedulable as plain evenly
-   spaced animations rather than hand-written multi-flash keyframes: the router
-   is hit every 1.2s and each session every 2.4s. Ten events over five wires
-   means each sender fires twice a cycle, 6s apart. Change the event count and
-   those periods stop dividing. */
+   It also keeps the session acknowledgements schedulable as plain evenly
+   spaced animations rather than hand-written multi-flash keyframes: each
+   session is hit every 2.4s. Ten events over five wires means each sender
+   fires twice a cycle, 6s apart. */
 .pulse {
-  fill: none; stroke-width: 1.7; stroke-linecap: round;
-  /* pathLength="100" normalises every curve, so one dasharray works for all
-     of them regardless of their real drawn length. */
-  stroke-dasharray: 12 100; stroke-dashoffset: 12;
-  /* Eased rather than linear: a packet that leans out of the sender and
-     settles into the router reads as delivery, not as a marquee. */
-  animation: pulse 12s cubic-bezier(.45,.05,.55,.95) infinite;
+  fill: none;
+  /* Packets are DOTS, not strips. A zero-length dash with a round cap draws a
+     circle, so the same dashoffset animation that used to drag a 12-unit strip
+     now moves a single point — a message rather than a laser. */
+  stroke-width: 3.4; stroke-linecap: round;
+  stroke-dasharray: 0.01 100; stroke-dashoffset: 0;
+  /* THE RESTING STATE MUST BE INVISIBLE. animation-fill-mode is none, so for
+     the whole of its animation-delay a packet is painted with THIS rule, not
+     with the 0% keyframe — and every packet here has a delay. Without the
+     opacity:0 all twenty sit parked and visible at the start of their wires
+     from page load, so each outbound wire shows a reply already waiting at the
+     router before anything has arrived. It reads as the router answering
+     messages it hasn't received. */
+  opacity: 0;
+  animation: pulse 12s cubic-bezier(.45, .05, .55, .95) infinite;
 }
 .pulse-in { stroke: var(--ink); }
 .pulse-out { stroke: var(--running); }
-/* The dash is visible over [-offset, -offset + 12] along a 100-unit path, so
-   these two values are the only ones that put it fully off each end:
-   +12 parks it just before the start, -100 just past the finish. Getting this
-   wrong does not look like a broken animation — it looks like a pulse that
-   travels a short way and then sits there, which is how it shipped first. */
+/* The vertical wires stretch a 100x100 viewBox into roughly 340x64, so a
+   round cap comes out as a flat horizontal dash — the packets read as ticks
+   rather than dots. non-scaling-stroke takes the stroke out of that transform
+   and the dot is round again. It is applied ONLY here: the horizontal fan is
+   scaled close to uniformly, where it isn't needed, and there is an old note
+   in this file warning that non-scaling-stroke fights pathLength. That warning
+   was about a 12-unit strip, which tiles when the normalisation is lost; a
+   zero-length dash has nothing to tile, and the dot was checked frame by frame
+   across a full traversal before this was kept. */
+.wires-v .pulse { vector-effect: non-scaling-stroke; }
+/* THE PACKET MUST BE VISIBLE FOR THE WHOLE TRAVERSAL — 0% to 10%, no fades
+   inside it. An earlier version faded out from 8.5% and the reply faded in
+   over its first 1.5%, which meant the dot vanished about 85% of the way to
+   the router and the answer appeared already 15% down the far side. Nothing
+   ever touched the router, which is the one moment the diagram exists to show.
+   The cut to opacity 0 happens immediately AFTER arrival, and only because a
+   dot parked at dashoffset -100 would otherwise sit on the destination for the
+   remaining 90% of the cycle. */
 @keyframes pulse {
-  0%   { stroke-dashoffset: 12; }
-  10%  { stroke-dashoffset: -100; }
-  100% { stroke-dashoffset: -100; }
+  0%      { stroke-dashoffset: 0;    opacity: 1; }
+  10%     { stroke-dashoffset: -100; opacity: 1; }
+  10.001% { opacity: 0; }
+  100%    { stroke-dashoffset: -100; opacity: 0; }
 }
 
-/* The acknowledgement half of the choreography. Scoped to .fan-grid so the
-   stacked mobile layout — which has no wires for these to answer — stays
-   still rather than blinking on a cadence with nothing arriving. */
-/* Sits exactly on the mark inside the box: 13px is .router-node's top padding,
-   so the ring is concentric with the logo it acknowledges. */
-.fan-grid .router-node::after {
-  content: ""; position: absolute; left: 50%; top: 13px; transform: translateX(-50%);
-  width: 24px; height: 24px; border-radius: 50%; pointer-events: none;
-  /* Arrivals are every 1.2s, so the period is 1.2s and the phase falls out —
-     no delay needed, since 1.2s ≡ 0 in a 1.2s cycle. */
-  animation: ack-router 1.2s linear infinite;
-}
-@keyframes ack-router {
-  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 70%, transparent); }
-  55%  { box-shadow: 0 0 0 8px color-mix(in oklab, var(--brand) 0%, transparent); }
-  100% { box-shadow: 0 0 0 8px color-mix(in oklab, var(--brand) 0%, transparent); }
-}
-/* .on only — the stopped session is never delivered to, so it never lights.
-   Even events land on the first session, odd ones on the second, which puts
-   them half a period apart. */
-.fan-grid .sess-dot.on { animation: ack-sess 2.4s linear infinite; }
-.fan-grid .col-out .sess:nth-child(1) .sess-dot.on { animation-delay: 0s; }
-.fan-grid .col-out .sess:nth-child(2) .sess-dot.on { animation-delay: 1.2s; }
+/* Delivery acknowledgement. The router deliberately has none — it was a third
+   pulsing thing in the middle of the frame and it fought the packets for
+   attention. Scoped to .on, since the stopped session is never delivered to
+   and so never lights. Even events land on the first session and odd ones on
+   the second, which puts them half a period apart. */
+.sess-dot.on { animation: ack-sess 2.4s linear infinite; }
+.col-out .node:nth-child(1) .sess-dot.on { animation-delay: 0s; }
+.col-out .node:nth-child(2) .sess-dot.on { animation-delay: 1.2s; }
 @keyframes ack-sess {
-  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--running) 65%, transparent); }
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--running) 60%, transparent); }
   28%  { box-shadow: 0 0 0 6px color-mix(in oklab, var(--running) 0%, transparent); }
   100% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--running) 0%, transparent); }
 }
 
-.chip { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
-.col-in .chip { justify-content: flex-end; text-align: right; }
-.chip-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-dim); flex: none; }
-
-.node-cell { display: flex; align-items: center; justify-content: center; }
-/* The one place blue appears in the diagram. It is the same node the mark
-   puts at the centre of its converging strokes — the router, which is not a
-   session, so it cannot be confused with the status colours around it. */
-.router-node {
-  border: 1px solid var(--rule); border-radius: var(--radius);
-  background: var(--lift); padding: 13px 15px; text-align: center;
-  position: relative;
-  display: flex; flex-direction: column; align-items: center;
+/* Below this the fan cannot be read at any scale, so the same nodes stack and
+   the wires become a vertical funnel. Same components, same choreography, same
+   claim — only the geometry turns. */
+@media (max-width: 760px) {
+  .flow { grid-template-columns: 1fr; min-height: 0; margin-top: 34px; }
+  .flow::before { width: 100%; height: 210px; }
+  .col-in {
+    grid-template-rows: none;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 7px;
+  }
+  .col-out {
+    grid-template-rows: none;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .gap-cell { height: 64px; }
+  .wires-h { display: none; }
+  .wires-v { display: block; }
 }
-/* The mark itself sits inside the node, so the thing every wire converges on
-   is the product rather than a generic dot — which is also what the artwork is
-   a picture of. Kept as the supplied bitmap and swapped per theme, exactly
-   like the topbar lockup. */
-/* NOTE the missing `display`. Setting it here would be a later, equally
-   specific rule than `.on-light { display: none }`, so it wins and BOTH theme
-   variants of the mark render — which showed up as a stray dot under the logo,
-   the light artwork sitting on the dark node. The node is a flex column
-   instead, which blockifies whichever variant is visible without touching
-   display at all. */
-.router-mark { width: 24px; height: 24px; margin-bottom: 7px; }
-.router-node b { display: block; font-weight: 500; font-size: 13.5px; letter-spacing: -0.01em; }
-
-.sess { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
-.sess-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--stopped); }
-.sess-dot.on { background: var(--running); }
-.sess-id { font-weight: 500; }
-.sess-path { color: var(--ink-dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 880px) { .sess-path { display: none; } }
-
-/* Below 620px the fan is unreadable at any scale, so it becomes a stack —
-   same content and same claim, drawn with borders instead of curves. */
-.fan-stack { display: none; }
-@media (max-width: 620px) {
-  .fan-grid { display: none; }
-  .fan-stack { display: block; }
-}
-.stack-ins { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-.pill { border: 1px solid var(--rule); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; }
-.funnel { height: 20px; position: relative; }
-.funnel::before {
-  content: ""; position: absolute; left: 12%; right: 12%; top: 0;
-  height: 1px; background: var(--rule);
-}
-.funnel::after {
-  content: ""; position: absolute; left: 50%; top: 0; bottom: 0;
-  width: 1px; background: var(--rule);
-}
-.funnel-down::before { top: auto; bottom: 0; }
-.stack-outs { display: grid; gap: 8px; justify-items: center; }
-.fan-stack .router-node { max-width: 200px; margin: 0 auto; }
-
 
 @media (prefers-reduced-motion: reduce) {
   .pulse { animation: none; opacity: 0; }
-  /* The acknowledgements have to go with them, or the router and the session
-     dots keep flashing for traffic that is no longer shown arriving. */
-  .fan-grid .router-node::after, .fan-grid .sess-dot.on { animation: none; }
+  .sess-dot.on { animation: none; }
 }
 
 /* ----------------------------------------------------------- install --- */
@@ -569,8 +607,10 @@ td:first-child { white-space: nowrap; }
 
 footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 52px; }
 .foot-in { display: flex; flex-wrap: wrap; gap: 14px 22px; justify-content: space-between; font-size: 12.5px; color: var(--ink-dim); }
-.foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
+.foot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .foot-links a:hover { color: var(--ink); }
+.foot-word { padding: 7px 10px; border-radius: var(--radius); transition: color .15s, background .15s; }
+.foot-word:hover { background: var(--lift); }
 </style>
 </head>
 <body>
@@ -583,9 +623,20 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       <span class="brand-name">agent session router</span>
     </div>
     <nav class="top-links">
-      <a class="tlink nav-jump" href="#how">How it works</a>
-      <a class="tlink nav-jump" href="#install">Install</a>
-      <a class="tlink" href="https://github.com/Anish98821/agent-session-router">GitHub</a>
+      <!-- Icons rather than words: these two are the destinations everyone
+           already recognises by mark, and at 320px the labels cost the room
+           the theme toggle needs. Each carries an aria-label, since an icon
+           with no text is otherwise an unlabelled link. -->
+      <a class="icon-btn" href="https://www.npmjs.com/package/agent-session-router" aria-label="agent-session-router on npm">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.13 5.323l13.837.019-.009 13.836h-3.464l.01-10.382h-3.456L12.04 19.17H5.113z"/>
+        </svg>
+      </a>
+      <a class="icon-btn" href="https://github.com/Anish98821/agent-session-router" aria-label="Source on GitHub">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+        </svg>
+      </a>
       <button class="icon-btn" id="theme" type="button" aria-label="Switch between light and dark theme">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
@@ -605,112 +656,124 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       addressed by id.
     </p>
 
-    <div class="fan">
-      <div role="img" aria-label="Five input points — CI, monitoring, chat, the web UI and a terminal — all converge on one router at port 4500. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
-
-        <!-- Wide layout: the fan. Wire endpoints are derived from the grid row
-             fractions, so nothing here is measured by hand. -->
-        <div class="fan-grid" aria-hidden="true">
-          <div class="col-in">
-            <div class="chip"><span class="chip-label">CI / build</span><span class="chip-dot"></span></div>
-            <div class="chip"><span class="chip-label">monitoring</span><span class="chip-dot"></span></div>
-            <div class="chip"><span class="chip-label">chat</span><span class="chip-dot"></span></div>
-            <div class="chip"><span class="chip-label">web UI</span><span class="chip-dot"></span></div>
-            <div class="chip"><span class="chip-label">terminal</span><span class="chip-dot"></span></div>
+      <div class="flow" role="img" aria-label="Five senders — CI, monitoring, chat, the web UI and a terminal — all converge on one router. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
+        <div class="col-in" aria-hidden="true">
+          <div class="node">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span class="node-label">CI / build</span>
           </div>
-
-          <div class="gap-cell">
-            <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <g>
-                <path class="wire" d="M0,10 C55,10 45,50 100,50"/>
-                <path class="wire" d="M0,30 C55,30 45,50 100,50"/>
-                <path class="wire" d="M0,50 L100,50"/>
-                <path class="wire" d="M0,70 C55,70 45,50 100,50"/>
-                <path class="wire" d="M0,90 C55,90 45,50 100,50"/>
-                <!-- Ten events, 1.2s apart: each wire fires twice a cycle, 6s
-                     apart. Every delay here is answered by an out-pulse 1.2s
-                     later in the second SVG, and the interval equals the travel
-                     time, so the answer to one event is still crossing the right
-                     half while the next event crosses the left. -->
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s"    d="M0,10 C55,10 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:6s"    d="M0,10 C55,10 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s"  d="M0,30 C55,30 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:7.2s"  d="M0,30 C55,30 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s"  d="M0,50 L100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:8.4s"  d="M0,50 L100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.6s"  d="M0,70 C55,70 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:9.6s"  d="M0,70 C55,70 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.8s"  d="M0,90 C55,90 45,50 100,50"/>
-                <path class="pulse pulse-in" pathLength="100" style="animation-delay:10.8s" d="M0,90 C55,90 45,50 100,50"/>
-              </g>
-            </svg>
+          <div class="node">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span class="node-label">monitoring</span>
           </div>
-
-          <div class="node-cell">
-            <div class="router-node">
-              <img class="router-mark on-dark" src="assets/icon-on-dark.png" alt="" width="24" height="24" />
-              <img class="router-mark on-light" src="assets/icon-on-light.png" alt="" width="24" height="24" />
-              <b>router</b>
-            </div>
+          <div class="node">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="node-label">chat</span>
           </div>
-
-          <div class="gap-cell">
-            <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <g>
-                <path class="wire" d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="wire" d="M0,50 L100,50"/>
-                <!-- Drawn, but never pulsed: a stopped session is refused, so
-                     the route exists and nothing travels down it. -->
-                <path class="wire" d="M0,50 C55,50 45,83.33 100,83.33"/>
-                <!-- Each is 1.2s behind the in-pulse it answers. Odd and even
-                     events alternate between the two running sessions, which is
-                     what gives each of them an even 2.4s cadence. -->
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:1.2s"  d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:3.6s"  d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:6s"    d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:8.4s"  d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:10.8s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.4s"  d="M0,50 L100,50"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.8s"  d="M0,50 L100,50"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:7.2s"  d="M0,50 L100,50"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:9.6s"  d="M0,50 L100,50"/>
-                <path class="pulse pulse-out" pathLength="100" style="animation-delay:0s"    d="M0,50 L100,50"/>
-              </g>
-            </svg>
+          <div class="node">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <span class="node-label">web UI</span>
           </div>
-
-          <div class="col-out">
-            <div class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span><span class="sess-path">~/code/api</span></div>
-            <div class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_b7c2</span><span class="sess-path">~/code/web</span></div>
-            <div class="sess"><span class="sess-dot"></span><span class="sess-id">sess_c9d4</span><span class="sess-path">~/infra</span></div>
+          <div class="node">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span class="node-label">terminal</span>
           </div>
         </div>
-
-        <!-- Narrow layout: the same claim, stacked. -->
-        <div class="fan-stack" aria-hidden="true">
-          <div class="stack-ins">
-            <span class="pill">CI</span>
-            <span class="pill">monitoring</span>
-            <span class="pill">chat</span>
-            <span class="pill">web UI</span>
-            <span class="pill">terminal</span>
-          </div>
-          <div class="funnel"></div>
-          <div class="router-node">
-            <img class="router-mark on-dark" src="assets/icon-on-dark.png" alt="" width="24" height="24" />
-            <img class="router-mark on-light" src="assets/icon-on-light.png" alt="" width="24" height="24" />
+        <div class="gap-cell gap-in" aria-hidden="true">
+          <svg class="wires wires-h" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <g>
+              <path class="wire" d="M0,10 C55,10 45,50 100,50"/>
+              <path class="wire" d="M0,30 C55,30 45,50 100,50"/>
+              <path class="wire" d="M0,50 L100,50"/>
+              <path class="wire" d="M0,70 C55,70 45,50 100,50"/>
+              <path class="wire" d="M0,90 C55,90 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s" d="M0,10 C55,10 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s" d="M0,30 C55,30 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s" d="M0,50 L100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.6s" d="M0,70 C55,70 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.8s" d="M0,90 C55,90 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:6s" d="M0,10 C55,10 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:7.2s" d="M0,30 C55,30 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:8.4s" d="M0,50 L100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:9.6s" d="M0,70 C55,70 45,50 100,50"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:10.8s" d="M0,90 C55,90 45,50 100,50"/>
+            </g>
+          </svg>
+          <svg class="wires wires-v" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <g>
+              <path class="wire" d="M26,0 C26,58 50,42 50,100"/>
+              <path class="wire" d="M38,0 C38,58 50,42 50,100"/>
+              <path class="wire" d="M50,0 L50,100"/>
+              <path class="wire" d="M62,0 C62,58 50,42 50,100"/>
+              <path class="wire" d="M74,0 C74,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s" d="M26,0 C26,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s" d="M38,0 C38,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s" d="M50,0 L50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.6s" d="M62,0 C62,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.8s" d="M74,0 C74,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:6s" d="M26,0 C26,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:7.2s" d="M38,0 C38,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:8.4s" d="M50,0 L50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:9.6s" d="M62,0 C62,58 50,42 50,100"/>
+              <path class="pulse pulse-in" pathLength="100" style="animation-delay:10.8s" d="M74,0 C74,58 50,42 50,100"/>
+            </g>
+          </svg>
+        </div>
+        <div class="node-cell" aria-hidden="true">
+          <div class="node node-router">
+            <img class="router-mark on-dark" src="assets/icon-on-dark.png" alt="" width="26" height="26" />
+            <img class="router-mark on-light" src="assets/icon-on-light.png" alt="" width="26" height="26" />
             <b>router</b>
           </div>
-          <div class="funnel funnel-down"></div>
-          <div class="stack-outs">
-            <span class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span></span>
-            <span class="sess"><span class="sess-dot on"></span><span class="sess-id">sess_b7c2</span></span>
-            <span class="sess"><span class="sess-dot"></span><span class="sess-id">sess_c9d4</span></span>
+        </div>
+        <div class="gap-cell gap-out" aria-hidden="true">
+          <svg class="wires wires-h" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <g>
+              <path class="wire" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              <path class="wire" d="M0,50 L100,50"/>
+              <path class="wire" d="M0,50 C55,50 45,83.33 100,83.33"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:1.2s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.4s" d="M0,50 L100,50"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:3.6s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.8s" d="M0,50 L100,50"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:6s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:7.2s" d="M0,50 L100,50"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:8.4s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:9.6s" d="M0,50 L100,50"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:10.8s" d="M0,50 C55,50 45,16.67 100,16.67"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:12s" d="M0,50 L100,50"/>
+            </g>
+          </svg>
+          <svg class="wires wires-v" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <g>
+              <path class="wire" d="M50,0 C50,58 33,42 33,100"/>
+              <path class="wire" d="M50,0 L50,100"/>
+              <path class="wire" d="M50,0 C50,58 67,42 67,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:1.2s" d="M50,0 C50,58 33,42 33,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.4s" d="M50,0 L50,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:3.6s" d="M50,0 C50,58 33,42 33,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.8s" d="M50,0 L50,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:6s" d="M50,0 C50,58 33,42 33,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:7.2s" d="M50,0 L50,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:8.4s" d="M50,0 C50,58 33,42 33,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:9.6s" d="M50,0 L50,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:10.8s" d="M50,0 C50,58 33,42 33,100"/>
+              <path class="pulse pulse-out" pathLength="100" style="animation-delay:12s" d="M50,0 L50,100"/>
+            </g>
+          </svg>
+        </div>
+        <div class="col-out" aria-hidden="true">
+          <div class="node">
+            <span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span><span class="node-sub">~/code/api</span>
+          </div>
+          <div class="node">
+            <span class="sess-dot on"></span><span class="sess-id">sess_b7c2</span><span class="node-sub">~/code/web</span>
+          </div>
+          <div class="node">
+            <span class="sess-dot"></span><span class="sess-id">sess_c9d4</span><span class="node-sub">~/infra</span>
           </div>
         </div>
       </div>
-
-    </div>
 
     <div class="cmd">
       <code id="cmd-text">npm install -g agent-session-router</code>
@@ -807,31 +870,6 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
       <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/architecture.md">How it's wired underneath</a>
       <span>pty, MCP channel, one port per session</span>
     </p>
-  </section>
-
-  <section class="wrap section" id="terminal">
-    <p class="eyebrow">The other way in</p>
-    <h2>There's a terminal too.</h2>
-    <p class="lede prose">
-      Attach to the session's pty while webhooks keep arriving on the channel.
-    </p>
-    <div>
-      <figure class="shot">
-        <img src="assets/shot-terminal.png" width="1568" height="688" loading="lazy"
-             alt="The Terminal tab of the same session, showing Claude Code's own interface with the routed event and the line 'Replied on the channel', above a row of on-screen keys: Mode, Esc, Ctrl-C, arrows and modifiers." />
-        <figcaption class="prose">
-          The same event, in Claude Code's own interface.
-        </figcaption>
-      </figure>
-      <figure class="shot shot-narrow">
-        <img src="assets/shot-mobile.png" width="485" height="798" loading="lazy"
-             alt="The same router on a 390px-wide phone screen: a collapsed session rail behind a menu button, the signal path wrapped onto two lines, and the webhook endpoint with a copy button." />
-        <figcaption class="prose">
-          The key bar exists because a phone keyboard has no Esc or Shift+Tab,
-          and Shift+Tab is how you change permission mode.
-        </figcaption>
-      </figure>
-    </div>
   </section>
 
   <section class="wrap section" id="features">
@@ -980,9 +1018,19 @@ agent-session-router --port 4500</code></pre>
   <div class="wrap foot-in">
     <span>MIT</span>
     <span class="foot-links">
-      <a href="https://github.com/Anish98821/agent-session-router">GitHub</a>
-      <a href="https://www.npmjs.com/package/agent-session-router">npm</a>
-      <a href="https://github.com/Anish98821/agent-session-router/blob/main/README.md">Docs</a>
+      <a class="icon-btn" href="https://www.npmjs.com/package/agent-session-router" aria-label="agent-session-router on npm">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.13 5.323l13.837.019-.009 13.836h-3.464l.01-10.382h-3.456L12.04 19.17H5.113z"/>
+        </svg>
+      </a>
+      <a class="icon-btn" href="https://github.com/Anish98821/agent-session-router" aria-label="Source on GitHub">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+        </svg>
+      </a>
+      <!-- The README stays a word: there is no mark anyone recognises for it,
+           and an unlabelled generic doc glyph is worse than the label. -->
+      <a class="foot-word" href="https://github.com/Anish98821/agent-session-router/blob/main/README.md">Docs</a>
     </span>
   </div>
 </footer>

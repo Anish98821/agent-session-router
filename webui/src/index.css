@@ -147,6 +147,39 @@
     @apply outline-ring outline-2 outline-offset-2;
   }
 
+  /* Sleek scrollbar, everywhere except .no-scrollbar strips: thin, translucent
+     --muted-foreground thumb. `scrollbar-width` is scoped to browsers that
+     DON'T support ::-webkit-scrollbar (Firefox — "thin" is the thinnest CSS
+     can get there, no numeric override exists). In Chromium/WebKit the
+     standard scrollbar-width property takes precedence over the legacy
+     ::-webkit-scrollbar-* pseudo-elements when both are set on the same
+     element, which silently floors any pixel width back to the browser's
+     built-in "thin" size — it has to stay unset there for the width below to
+     actually apply. */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
+    }
+  }
+  ::-webkit-scrollbar {
+    width: 2px;
+    height: 2px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   /* The signal indicators pulse; anyone who opted out of motion gets a static
      dot instead. */
   @media (prefers-reduced-motion: reduce) {
