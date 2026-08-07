@@ -133,11 +133,20 @@ describe('SessionRail project grouping', () => {
     expect(screen.getByText('Stopped')).toBeTruthy();
   });
 
-  it('prefers a metadata name when the operator set one', () => {
-    renderRail({
-      sessions: [session({ id: 'x', metadata: { name: 'nightly build' } })],
-    });
+  it('prefers the name when the operator set one', () => {
+    renderRail({ sessions: [session({ id: 'x', name: 'nightly build' })] });
     expect(screen.getByText('nightly build')).toBeTruthy();
+  });
+
+  it('ignores a stale metadata.name, so the rail cannot contradict the server', () => {
+    // `metadata.name` is an INPUT alias only: the server promotes it onto the
+    // field when it restores a record, and strips it on any rename. A client
+    // that still read the bag would resurrect a name the operator had cleared —
+    // which is exactly the bug SessionRegistry.rename deletes the alias to stop.
+    renderRail({
+      sessions: [session({ id: 'x', metadata: { name: 'cleared long ago' } })],
+    });
+    expect(screen.queryByText('cleared long ago')).toBeNull();
   });
 
   it('still renders sessions from records with no projectRoot', () => {

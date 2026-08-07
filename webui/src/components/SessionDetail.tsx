@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { Check, Copy, RotateCcw, Send, Terminal, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, RotateCcw, Send, Terminal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteSession as apiDeleteSession,
   getSession,
   getSessionEvents,
+  renameSession,
   resumeSession,
   sendWebhook,
 } from "@/api";
@@ -84,6 +85,15 @@ export function SessionDetail({
   const [resuming, setResuming] = useState(false);
   const [tab, setTab] = useState("overview");
 
+  // The rename editor is opened explicitly and seeded once, from the click —
+  // never synced from `record` while it is open. A poll tick lands every 3s and
+  // would otherwise overwrite half-typed input with the server's current name,
+  // which is the composer bug in a different costume. Closing it is the only
+  // thing that discards the draft.
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [savingName, setSavingName] = useState(false);
+
   // App renders this with key={sessionId}, so switching sessions remounts the
   // pane — which discards composer state and makes in-flight responses
   // harmless without any cancellation bookkeeping.
@@ -136,6 +146,9 @@ export function SessionDetail({
   // for adapters without a pty), and a stopped session has no process to
   // attach to. Mirror both here rather than offering a tab that can only fail.
   const hasTerminal = record.agentType === "claude" && isRunning;
+  // What this session is called, everywhere in this pane. Falls back to the
+  // folder rather than the id: an unnamed session still has to be recognisable.
+  const title = record.name || basename(record.workDir);
 
   async function copyEndpoint() {
     try {
@@ -181,6 +194,32 @@ export function SessionDetail({
     }
   }
 
+  function startRename() {
+    setDraftName(record?.name ?? "");
+    setRenaming(true);
+  }
+
+  async function saveName(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingName) return;
+    const trimmed = draftName.trim();
+    setSavingName(true);
+    try {
+      // Empty clears it. The server collapses "" and null to the same thing, so
+      // there is no separate "remove the name" action that could disagree.
+      await renameSession(sessionId, trimmed || null);
+      setRenaming(false);
+      load();
+      toast.success(trimmed ? "Session renamed" : "Name cleared");
+    } catch (err) {
+      // Deliberately left open with the draft intact: the typed name is the
+      // one thing here the operator cannot get back by retrying.
+      toast.error(`Session not renamed. ${(err as Error).message}`);
+    } finally {
+      setSavingName(false);
+    }
+  }
+
   async function confirmDelete() {
     try {
       await apiDeleteSession(sessionId);
@@ -205,9 +244,61 @@ export function SessionDetail({
                 {basename(record.projectRoot)}
               </div>
             )}
-            <h1 className="truncate text-xl font-medium tracking-tight">
-              {basename(record.workDir)}
-            </h1>
+            {renaming ? (
+              <form onSubmit={saveName} className="flex items-center gap-1.5">
+                <Input
+                  autoFocus
+                  aria-label="Session name"
+                  value={draftName}
+                  maxLength={80}
+                  disabled={savingName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  // Escape cancels, matching every other dismissable surface in
+                  // the app. Enter submits via the form, so both halves of the
+                  // gesture work without a keymap of their own.
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setRenaming(false);
+                  }}
+                  placeholder={basename(record.workDir)}
+                  className="h-8"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 shrink-0"
+                  disabled={savingName}
+                >
+                  {savingName ? "Saving" : "Save"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 shrink-0"
+                  disabled={savingName}
+                  onClick={() => setRenaming(false)}
+                >
+                  Cancel
+                </Button>
+              </form>
+            ) : (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h1 className="truncate text-xl font-medium tracking-tight">
+                  {title}
+                </h1>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                  onClick={startRename}
+                  aria-label={record.name ? "Rename session" : "Name this session"}
+                  title={record.name ? "Rename session" : "Name this session"}
+                >
+                  <Pencil className="size-3.5" />
+                </Button>
+              </div>
+            )}
             <p className="mt-0.5 break-all text-xs text-muted-foreground">
               {record.workDir}
             </p>
@@ -414,6 +505,13 @@ export function SessionDetail({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this session?</AlertDialogTitle>
             <AlertDialogDescription className="font-sans">
+              {/* Named first when it has a name: the whole point of naming a
+                  session is knowing which one you are about to kill. */}
+              {record.name && (
+                <>
+                  Removes <span className="font-mono">{record.name}</span>.{" "}
+                </>
+              )}
               This kills the {record.agentType} process running in{" "}
               <span className="font-mono">{basename(record.workDir)}</span> and
               deletes its event history. The working directory itself is not

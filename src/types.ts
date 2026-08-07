@@ -23,6 +23,12 @@ export interface SessionRecord {
   createdAt: string;
   updatedAt: string;
   workDir: string;
+  /** What the operator calls this session, if they named it. The one field the
+   * UI reads for a label — a `name` key in `metadata` is honoured as an input
+   * alias when the session is created and promoted to here on restore, so
+   * there is never a second place to look. Absent means unnamed, which is the
+   * normal case: the UI falls back to the path and then the id. */
+  name?: string;
   /** Enclosing project (git repo root, else the workDir itself), used to group
    * sessions in the UI. Derived from `workDir` and recomputed on every boot —
    * never edited, so it cannot drift from the folders that exist. Optional
@@ -42,6 +48,9 @@ export interface SessionRecord {
 export interface CreateSessionInput {
   agentType: AgentType;
   workDir: string;
+  /** Optional label. Falls back to `metadata.name` for callers written before
+   * this was first-class (see lib/sessionName.ts). */
+  name?: string;
   metadata?: Record<string, string>;
 }
 

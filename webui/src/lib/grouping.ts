@@ -56,12 +56,17 @@ export function groupByProject(sessions: SessionRecord[]): ProjectGroup[] {
  * row would read identically and the list would carry no information — which
  * is exactly what grouping was supposed to fix. In order of usefulness:
  *
- * 1. a `name` in the session's metadata, if the operator set one;
+ * 1. the operator's own name for it, if they set one;
  * 2. the path relative to the project root, for a session in a subdirectory;
  * 3. the short session id, which is always unique.
+ *
+ * Only `name` is consulted for (1). The server promotes a legacy
+ * `metadata.name` onto the field when it restores a record and strips the alias
+ * on any rename, so reading the metadata bag here too would just be a second
+ * way to disagree with the server about what a session is called.
  */
 export function sessionLabel(session: SessionRecord): string {
-  const named = session.metadata?.name?.trim();
+  const named = session.name?.trim();
   if (named) return named;
 
   const relative = relativeFrom(session.projectRoot || session.workDir, session.workDir);

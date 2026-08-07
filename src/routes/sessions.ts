@@ -7,7 +7,16 @@ import type { AgentType, SessionStatus } from '../types.js';
 const CreateSessionSchema = z.object({
   agentType: z.enum(['claude', 'codex']),
   workDir: z.string().min(1),
+  name: z.string().optional(),
   metadata: z.record(z.string()).optional(),
+});
+
+// `name` must be PRESENT, and may be null. A body that simply omits it is a
+// mistake — a typo'd key, a client sending the wrong shape — and answering 200
+// to a request that changed nothing is how that goes unnoticed. Null and ""
+// both mean "clear it"; normalizeSessionName collapses the two.
+const RenameSessionSchema = z.object({
+  name: z.string().nullable(),
 });
 
 export function sessionsRouter(registry: SessionRegistry): Router {
@@ -56,6 +65,21 @@ export function sessionsRouter(registry: SessionRegistry): Router {
   router.get('/sessions/:id', (req, res, next) => {
     try {
       res.json(registry.get(req.params.id));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Renaming is bookkeeping, not a spawn, so it deliberately falls to the
+  // general rate-limit bucket rather than the tight POST /sessions cap — that
+  // rule matches on method as well as prefix, so PATCH misses it by design.
+  router.patch('/sessions/:id', (req, res, next) => {
+    try {
+      const parsed = RenameSessionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ValidationError(parsed.error.issues.map((i) => i.message).join('; '));
+      }
+      res.json(registry.rename(req.params.id, parsed.data.name));
     } catch (err) {
       next(err);
     }

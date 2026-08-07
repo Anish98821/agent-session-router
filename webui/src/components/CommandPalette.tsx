@@ -86,9 +86,11 @@ export function CommandPalette({
             return (
               <CommandItem
                 key={s.id}
-                // Searchable by folder name, project, full path and id —
-                // whichever the user happens to remember.
-                value={`${basename(s.workDir)} ${project} ${s.workDir} ${s.id}`}
+                // Searchable by name, folder, project, full path and id —
+                // whichever the user happens to remember. The name goes first
+                // because it is the one thing they chose themselves, and it is
+                // what the row actually displays.
+                value={`${s.name ?? ''} ${basename(s.workDir)} ${project} ${s.workDir} ${s.id}`}
                 onSelect={() => run(() => onSelectSession(s.id))}
               >
                 <span className={statusMeta(s.status).text}>●</span>
