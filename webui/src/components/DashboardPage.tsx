@@ -106,8 +106,13 @@ export function DashboardPage({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {(['running', 'starting', 'stopped', 'error'] as SessionStatus[]).map((status) => (
+            {/* Running, starting, error — deliberately NOT stopped. Stopped is
+                the resting state of every session that ever existed, so as a
+                headline number it only ever grows and says nothing; it lives in
+                the archive, which is a list you go to rather than a figure that
+                follows you around. */}
+            <div className="grid grid-cols-3 gap-3">
+              {(['running', 'starting', 'error'] as SessionStatus[]).map((status) => (
                 <StatusTile key={status} status={status} count={totals[status]} />
               ))}
             </div>
@@ -235,13 +240,13 @@ export function DashboardPage({
 /** One count, one status. The dot and the word travel together — this is the
  * one interface where colour is meaning, so it is never the only channel. */
 function StatusTile({ status, count }: { status: SessionStatus; count: number }) {
-  const meta = statusMeta(status);
   return (
     <div className="rounded-lg border border-border bg-card p-3">
-      <div className="flex items-center gap-2">
-        <StatusDot status={status} />
-        <span className={cn('text-xs font-medium tracking-wide', meta.text)}>{meta.label}</span>
-      </div>
+      {/* `showLabel`, rather than a bare dot plus our own copy of the word:
+          the dot carries an sr-only name when the label is suppressed, so
+          writing the label again beside it made a screen reader announce the
+          status twice. */}
+      <StatusDot status={status} showLabel />
       <p className="figure-display mt-1 text-2xl font-semibold leading-none">{count}</p>
     </div>
   );

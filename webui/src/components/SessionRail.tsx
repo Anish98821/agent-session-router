@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Plus } from 'lucide-react';
+import { Archive, ChevronRight, Plus } from 'lucide-react';
 import type { SessionRecord } from '@/api';
 import { StatusDot } from '@/components/StatusDot';
 import { ALL_PROJECTS, ProjectSwitcher, type SelectedProject } from '@/components/ProjectSwitcher';
 import { Skeleton } from '@/components/ui/skeleton';
-import { groupByProject, sessionLabel } from '@/lib/grouping';
+import {
+  RECENT_INACTIVE_LIMIT,
+  groupByProject,
+  isActive,
+  partitionByActivity,
+  sessionLabel,
+} from '@/lib/grouping';
 import { formatRelative } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +27,10 @@ interface Props {
   /** Which project the rail is scoped to; `null` shows every project grouped. */
   selectedProject: SelectedProject;
   onSelectProject: (root: SelectedProject) => void;
+  /** Open the full list of finished sessions. A callback rather than a link so
+   * the caller can also close the mobile drawer; the sidebar's Archive entry is
+   * the real anchor for opening it in a tab. */
+  onOpenArchive: () => void;
 }
 
 const selectClass =
@@ -86,6 +96,7 @@ export function SessionRail({
   onNewSessionIn,
   selectedProject,
   onSelectProject,
+  onOpenArchive,
 }: Props) {
   const filtered = filters.agentType || filters.status;
   const groups = groupByProject(sessions);
@@ -103,6 +114,45 @@ export function SessionRail({
     scope === ALL_PROJECTS ? groups : groups.filter((group) => group.root === scope);
   const scopedSessions = scopedGroups.flatMap((group) => group.sessions);
   const flat = scope !== ALL_PROJECTS;
+
+  // Finished sessions accumulate forever while running ones do not, so left
+  // inline they eventually bury the sessions you came to look at. The rail
+  // keeps the running work plus the newest few finished ones; the rest live in
+  // the archive.
+  //
+  // The exception is a status filter naming a finished status: the operator has
+  // explicitly asked to see stopped or errored sessions, and capping what they
+  // just asked for at three would be the interface arguing with them.
+  const showingFinishedDeliberately = filters.status === 'stopped' || filters.status === 'error';
+  const { active, inactive } = partitionByActivity(scopedSessions);
+  const recentInactive = showingFinishedDeliberately
+    ? []
+    : inactive.slice(0, RECENT_INACTIVE_LIMIT);
+  const archivedCount = showingFinishedDeliberately ? 0 : inactive.length - recentInactive.length;
+
+  // In the grouped view the sections carry only live sessions, and a project
+  // with none drops out entirely rather than rendering as an empty header —
+  // it is still reachable from the switcher and the archive.
+  //
+  // `total` is carried alongside deliberately: the header reads "live/total",
+  // and after filtering `sessions.length` is the live count, so using it for
+  // both would make every project report n/n and the ratio would stop meaning
+  // anything.
+  const inlineGroups = (
+    showingFinishedDeliberately
+      ? scopedGroups.map((group) => ({ ...group, total: group.sessions.length }))
+      : scopedGroups.map((group) => ({
+          ...group,
+          total: group.sessions.length,
+          sessions: group.sessions.filter(isActive),
+        }))
+  ).filter((group) => group.sessions.length > 0);
+  const inlineFlat = showingFinishedDeliberately ? scopedSessions : active;
+  // Said whenever nothing is live but finished sessions are listed below. The
+  // rail would otherwise open on a list of stopped rows and leave "is anything
+  // actually running?" to be inferred from four status labels.
+  const nothingLive =
+    !showingFinishedDeliberately && active.length === 0 && scopedSessions.length > 0;
 
   // A session selected from elsewhere (the command palette, a fresh create)
   // may sit inside a folded group or below the fold. Reveal it.
@@ -166,11 +216,8 @@ export function SessionRail({
 
   return (
     <>
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
-        <span className="label-eyebrow">Sessions</span>
-        <span className="text-xs tabular-nums text-muted-foreground">{scopedSessions.length}</span>
-      </div>
-
+      {/* No "Sessions" heading here any more — the sidebar's nav says it one
+          row above, and repeating it spent a whole row of a 320px drawer. */}
       <ProjectSwitcher
         projects={groups}
         selected={scope}
@@ -247,6 +294,12 @@ export function SessionRail({
           </p>
         )}
 
+        {!error && !loading && nothingLive && (
+          <p className="px-3 pb-1 pt-4 font-sans text-sm leading-relaxed text-muted-foreground">
+            Nothing running in this {flat ? 'project' : 'router'} right now.
+          </p>
+        )}
+
         {/* Scoped to a project that has nothing left in it after filtering.
             Distinct from the message above, which is about having no sessions
             at all — being told "no sessions yet" while the switcher reports
@@ -264,10 +317,10 @@ export function SessionRail({
           </p>
         )}
 
-        {flat && <ul>{scopedSessions.map(renderRow)}</ul>}
+        {flat && <ul>{inlineFlat.map(renderRow)}</ul>}
 
         {!flat &&
-          scopedGroups.map((group) => {
+          inlineGroups.map((group) => {
             const isCollapsed = collapsed.has(group.root);
             return (
               <section key={group.root}>
@@ -304,8 +357,8 @@ export function SessionRail({
                         anything is alive inside it. */}
                     <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
                       {group.runningCount > 0
-                        ? `${group.runningCount}/${group.sessions.length}`
-                        : group.sessions.length}
+                        ? `${group.runningCount}/${group.total}`
+                        : group.total}
                     </span>
                   </button>
                   <button
@@ -327,6 +380,36 @@ export function SessionRail({
               </section>
             );
           })}
+
+        {/* The one separator between live work and finished work. Everything
+            past the newest few is in the archive rather than here. */}
+        {recentInactive.length > 0 && (
+          <section>
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2 pt-3">
+              <span className="label-eyebrow">Recently stopped</span>
+              <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                {inactive.length}
+              </span>
+            </div>
+            <ul>{recentInactive.map(renderRow)}</ul>
+          </section>
+        )}
+
+        {archivedCount > 0 && (
+          <button
+            type="button"
+            onClick={onOpenArchive}
+            className={cn(
+              'flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs',
+              'text-muted-foreground hover:bg-accent/50 hover:text-foreground max-sm:py-3',
+            )}
+          >
+            <Archive aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">
+              {archivedCount} more in the archive
+            </span>
+          </button>
+        )}
       </div>
     </>
   );

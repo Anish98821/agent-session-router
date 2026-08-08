@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { authStatus, listSessions, onLocked } from '@/api';
 import type { SessionRecord } from '@/api';
 import { AppShell } from '@/components/AppShell';
+import { ArchivePage } from '@/components/ArchivePage';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DashboardPage } from '@/components/DashboardPage';
 import { LockScreen } from '@/components/LockScreen';
@@ -67,6 +68,7 @@ export function App() {
   const route = useRoute();
   const onSettings = route === '/settings';
   const onDashboard = route === '/dashboard';
+  const onArchive = route === '/archive';
 
   // Fetched once: whether the router has a token configured at all, which
   // decides if a "Sign out" control would do anything. Settings pushes an
@@ -161,8 +163,7 @@ export function App() {
         onToggleRail={() => setRailOpen((v) => !v)}
         onNewSession={newSessionAnywhere}
         onOpenPalette={() => setPaletteOpen(true)}
-        settingsActive={onSettings}
-        dashboardActive={onDashboard}
+        route={route}
         rail={
           <SessionRail
             sessions={sessions}
@@ -175,11 +176,23 @@ export function App() {
             onNewSessionIn={newSessionIn}
             selectedProject={selectedProject}
             onSelectProject={setSelectedProject}
+            onOpenArchive={() => {
+              navigate('/archive');
+              setRailOpen(false);
+            }}
           />
         }
       >
         {onSettings ? (
           <SettingsPage onAuthChanged={(status) => setAuthRequired(status.required)} />
+        ) : onArchive ? (
+          <ArchivePage
+            sessions={sessions}
+            loading={loading}
+            error={listError}
+            onSelectSession={selectSession}
+            onSelectProject={selectProject}
+          />
         ) : onDashboard ? (
           <DashboardPage
             sessions={sessions}

@@ -73,6 +73,21 @@ export function buildServer(options: BuildServerOptions = {}) {
   // Ahead of auth so an unauthenticated flood is bounded too.
   if (options.rateLimit !== false) app.use(rateLimiter());
 
+  // The brand mark, mounted DELIBERATELY AHEAD OF THE AUTH GATE.
+  //
+  // The sign-in page is server-rendered HTML shown to visitors who have no
+  // credential yet, so anything it references must be reachable without one —
+  // behind the gate, its logo would 401 and render as a broken image.
+  //
+  // This is a hole in "nothing is served unauthenticated", so it is kept as
+  // narrow as it can be: a directory of its own containing only the two PNGs of
+  // the logo, mounted at its own path, never the built bundle. Do not move the
+  // app's `public/` mount up here to match — that one stays behind the gate,
+  // which is the whole reason an unauthenticated visitor gets a login form
+  // instead of the application.
+  const brandDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'brand');
+  app.use('/brand', express.static(brandDir, { fallthrough: true, index: false }));
+
   // An explicit `authToken` option stands in for the env var, so tests that
   // pass one get env semantics (fixed, not rotatable) rather than accidentally
   // exercising a different code path from production.

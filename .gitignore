@@ -1,7 +1,9 @@
 node_modules/
 dist/
-# Vite build output — sources live in webui/
-public/
+# Vite build output — sources live in webui/.
+# Leading slash matters: unanchored, this also matched `webui/public/`, which is
+# Vite's publicDir and holds SOURCE files (the brand mark) that must be commited.
+/public/
 .env
 *.log
 # Local task-tracking scratch space, not part of the shipped project

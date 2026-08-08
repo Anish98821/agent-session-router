@@ -837,12 +837,93 @@ SPA fallback is already `app.get('*')`, so no server change was needed.
 - **`starting` counts as active.** The most-documented failure mode in this
   codebase is a session that never finishes starting; a view of "what is
   running" that omits them hides exactly the sessions worth looking at.
-- Status tiles are **always all four, including zeroes** — a tile that vanishes
-  at zero reflows the row on a poll tick and makes "no errors" look like "errors
-  aren't shown here". One hero figure per view, in proportional figures
-  (`figure-display`), because the global `tnum` makes a 48px number read loose.
+- Status tiles are **always all of them, including zeroes** — a tile that
+  vanishes at zero reflows the row on a poll tick and makes "no errors" look
+  like "errors aren't shown here". One hero figure per view, in proportional
+  figures (`figure-display`), because the global `tnum` makes a 48px number read
+  loose.
+- **There is no Stopped tile**, deliberately. Stopped is the resting state of
+  every session that ever existed, so as a headline number it only ever grows
+  and says nothing. It belongs to the archive — a list you go to, not a figure
+  that follows you around.
+- `StatusTile` renders `<StatusDot showLabel>` rather than a bare dot plus its
+  own copy of the word: the dot carries an `sr-only` name when the label is
+  suppressed, so writing the label beside it announced the status **twice**.
 - The track **scrolls inside its own container**; the page must never scroll
   sideways. Verified at 320/390px by the iframe method below.
+
+### The rail lists LIVE work; finished sessions go to /archive
+
+Stopped and errored sessions accumulate forever while running ones do not, so
+listing them inline eventually buries the sessions you came to look at (task
+0063). The rail now renders only `running`/`starting` inline, then **one**
+`Recently stopped` separator carrying the newest `RECENT_INACTIVE_LIMIT` (3),
+then a link to `/archive` for the rest.
+
+- **The exception that must not be removed:** when the status filter names a
+  finished status, the split is switched off and everything matching renders
+  inline. The operator explicitly asked to see stopped or errored sessions;
+  capping what they just asked for at three is the interface arguing with them.
+- **`ProjectGroup.total` is carried alongside `sessions`.** The group header
+  reads *live/total*, and after filtering `sessions.length` is the live count —
+  using it for both makes every project report `n/n` and the ratio stops meaning
+  anything. Pinned by `sessionRail.test.tsx` ("2/3").
+- A project with nothing live **drops out of the grouped view** rather than
+  rendering as an empty header; it stays reachable from the switcher and the
+  archive.
+- "Nothing running in this router/project right now" appears whenever nothing is
+  live but finished rows are listed below. The first version of that message was
+  written for a state that could never occur — the test caught it as dead code.
+
+**`/archive` is a VIEW, not a state.** There is no archived flag and nothing is
+filed by hand: a session is in the archive exactly when it is not running or
+starting. That is what stops the page from ever disagreeing with the rail, and a
+resumed session leaves on its own. It groups by project, orders by `createdAt`
+like everything else, and **shows `lastError` inline** — chasing a failure is the
+main reason to open it at all.
+
+### The sidebar owns navigation; there is no desktop topbar
+
+`AppShell` is a full-height left sidebar: brand, New session + search, nav group
+(Sessions / Dashboard / Archive / Settings), the session rail, then a footer with
+the theme toggle and Sign out. The topbar that remains is `md:hidden` and exists
+only to carry the drawer toggle on a phone.
+
+- Two chromes competing for the same controls is what this replaced — Settings,
+  Dashboard and Sign out used to sit in a topbar while the rail sat beside it.
+- `NAV` is **described as data**, so a new destination is one entry rather than
+  new markup — the same reasoning as the command palette's actions.
+- Nav entries are real `<a href>` via `useLinkProps`, so middle-click and
+  ctrl-click still open a tab. They close the drawer **only when it is open**,
+  which is to say only on a phone; closing it on desktop would hide the session
+  list for no reason.
+- `'/'` is matched exactly, not by prefix — every path starts with it, so a
+  `startsWith` test lights up Sessions on every route.
+- **AppShell still owns no data fetching.** That is what will let the hosted
+  phase wrap it in an unauthenticated state without untangling chrome from data.
+
+### The brand mark, and the one hole in the auth gate
+
+`webui/public/brand/icon-on-{dark,light}.png`, served at `/brand/`, used by the
+sidebar, the lock screen and the server-rendered sign-in page.
+
+- **`/brand` is mounted AHEAD of `authGate.middleware`.** The sign-in page is
+  shown to visitors who have no credential yet, so anything it references must
+  load without one — behind the gate its own logo 401s and renders broken. This
+  is a real hole in "nothing is served unauthenticated", so it is kept as narrow
+  as possible: its own path, its own directory, containing only these two PNGs.
+  **Do not move the app's `public/` mount up to match** — that one stays behind
+  the gate, which is the entire reason an unauthenticated visitor gets a login
+  form instead of the application. Verified: `/` and `/settings` return the form
+  with the mark and zero `assets/` references; `/brand/icon-on-dark.png` is 200.
+- **Two files, not one plus `filter: invert(1)`** — the usual monochrome-logo
+  trick would flip the blue node orange.
+- **Never redraw the mark as inline SVG.** `docs/assets/README.md` records that
+  this was tried and rejected: tracing the two diagonals off the raster left
+  their slopes inconsistent by enough to see at logo sizes.
+- `.gitignore`'s `public/` rule is now **`/public/`**. Unanchored it also matched
+  `webui/public/`, which is Vite's publicDir and holds *source* files — the brand
+  PNGs were silently untracked.
 
 ### Session names — one field, and a legacy alias that must not outlive it
 

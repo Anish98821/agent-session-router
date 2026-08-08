@@ -101,6 +101,31 @@ export function sessionLabel(session: SessionRecord): string {
   return session.id.replace(/^sess_/, '').slice(0, 8);
 }
 
+/** How many of the most recent finished sessions the rail keeps inline before
+ * the rest go to the archive. Three is enough to answer "what did I just stop?"
+ * without the finished work outgrowing the running work — which is the whole
+ * complaint this exists to fix. */
+export const RECENT_INACTIVE_LIMIT = 3;
+
+/**
+ * Splits sessions into the ones doing something and the ones that are finished.
+ *
+ * The rail shows `active` inline and only the newest few of `inactive`, because
+ * stopped and errored sessions accumulate forever while running ones do not —
+ * left inline they eventually bury the sessions you actually came to look at.
+ * Both halves keep the incoming order, which is `createdAt` descending, so
+ * nothing reshuffles under the cursor on a poll tick.
+ */
+export function partitionByActivity(sessions: SessionRecord[]): {
+  active: SessionRecord[];
+  inactive: SessionRecord[];
+} {
+  const active: SessionRecord[] = [];
+  const inactive: SessionRecord[] = [];
+  for (const session of sessions) (isActive(session) ? active : inactive).push(session);
+  return { active, inactive };
+}
+
 /** How many sessions sit in each status, for the dashboard's tiles.
  *
  * Every status is present with an explicit zero rather than only the ones that

@@ -25,18 +25,27 @@ const SESSIONS = [
     projectRoot: 'C:\\Projects\\router',
     createdAt: '2026-07-29T00:00:00.000Z',
   }),
+  // Running, so it renders INSIDE its project group. The rail only lists live
+  // sessions inline now; finished ones go under "Recently stopped".
   session({
     id: 'b',
     workDir: 'C:\\Projects\\router\\webui',
     projectRoot: 'C:\\Projects\\router',
     createdAt: '2026-07-28T00:00:00.000Z',
-    status: 'stopped',
   }),
   session({
     id: 'c',
     workDir: 'C:\\Projects\\other',
     projectRoot: 'C:\\Projects\\other',
     createdAt: '2026-07-27T00:00:00.000Z',
+  }),
+  session({
+    id: 'd',
+    name: 'finished one',
+    workDir: 'C:\\Projects\\router',
+    projectRoot: 'C:\\Projects\\router',
+    createdAt: '2026-07-26T00:00:00.000Z',
+    status: 'stopped',
   }),
 ];
 
@@ -54,6 +63,7 @@ function renderRail(over: Partial<React.ComponentProps<typeof SessionRail>> = {}
     // against, which is still what the rail shows until a project is picked.
     selectedProject: null,
     onSelectProject: vi.fn(),
+    onOpenArchive: vi.fn(),
     ...over,
   };
   render(<SessionRail {...props} />);
@@ -70,11 +80,14 @@ afterEach(() => {
 
 describe('SessionRail project grouping', () => {
   it('groups sessions under their project and reports running/total', () => {
-    // router holds 2 sessions, 1 running; other holds 1, running.
+    // router holds 3 sessions, 2 of them running; other holds 1, running. The
+    // ratio counts the group's WHOLE membership, not just the rows rendered
+    // inline — otherwise every project reports n/n and it stops meaning
+    // anything now that finished sessions are listed separately.
     renderRail();
     const routerHeader = screen.getByRole('button', { name: 'router project' });
     expect(within(routerHeader).getByText('router')).toBeTruthy();
-    expect(within(routerHeader).getByText('1/2')).toBeTruthy();
+    expect(within(routerHeader).getByText('2/3')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'other project' })).toBeTruthy();
   });
 
@@ -135,6 +148,62 @@ describe('SessionRail project grouping', () => {
     renderRail();
     expect(screen.getAllByText('Running').length).toBeGreaterThan(0);
     expect(screen.getByText('Stopped')).toBeTruthy();
+  });
+
+  it('shows only live sessions in the groups, finished ones under one separator', () => {
+    // The complaint this fixes: stopped and errored sessions accumulate
+    // forever while running ones do not, so inline they bury the live work.
+    renderRail();
+
+    const routerGroup = screen
+      .getByRole('button', { name: 'router project' })
+      .closest('section')!;
+    expect(within(routerGroup).queryByText('finished one')).toBeNull();
+
+    // It is still on screen — just below the one separator, not in the project.
+    expect(screen.getByText('Recently stopped')).toBeTruthy();
+    expect(screen.getByText('finished one')).toBeTruthy();
+  });
+
+  it('keeps at most three finished sessions inline and sends the rest to the archive', async () => {
+    const user = userEvent.setup();
+    const finished = [0, 1, 2, 3, 4].map((i) =>
+      session({
+        id: `f${i}`,
+        name: `finished ${i}`,
+        status: 'stopped',
+        createdAt: `2026-07-2${5 - i}T00:00:00.000Z`,
+      }),
+    );
+    const props = renderRail({ sessions: [SESSIONS[0], ...finished] });
+
+    // Newest three, by createdAt — the same ordering as everywhere else.
+    expect(screen.getByText('finished 0')).toBeTruthy();
+    expect(screen.getByText('finished 2')).toBeTruthy();
+    expect(screen.queryByText('finished 3')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /2 more in the archive/ }));
+    expect(props.onOpenArchive).toHaveBeenCalled();
+  });
+
+  it('does not cap finished sessions when the operator filtered FOR them', () => {
+    // Asking to see stopped sessions and being shown three of nine would be
+    // the interface arguing with an explicit instruction.
+    const finished = [0, 1, 2, 3, 4].map((i) =>
+      session({ id: `f${i}`, name: `finished ${i}`, status: 'stopped' }),
+    );
+    renderRail({ sessions: finished, filters: { agentType: '', status: 'stopped' } });
+
+    expect(screen.getByText('finished 4')).toBeTruthy();
+    expect(screen.queryByText('Recently stopped')).toBeNull();
+    expect(screen.queryByRole('button', { name: /more in the archive/ })).toBeNull();
+  });
+
+  it('says nothing is running rather than rendering a bare archive link', () => {
+    renderRail({
+      sessions: [session({ id: 'z', status: 'stopped', workDir: 'C:\\Projects\\router' })],
+    });
+    expect(screen.getByText(/Nothing running in this router/)).toBeTruthy();
   });
 
   it('prefers the name when the operator set one', () => {

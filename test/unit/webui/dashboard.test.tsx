@@ -84,9 +84,20 @@ describe('DashboardPage', () => {
     // Every tile is always present. A tile that vanishes at zero reflows the
     // row on a poll tick and makes "no errors" look like "errors aren't shown".
     renderDashboard({ sessions: [SESSIONS[0]] });
-    for (const label of ['Running', 'Starting', 'Stopped', 'Error']) {
+    for (const label of ['Running', 'Starting', 'Error']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
+  });
+
+  it('has no Stopped tile — that number only ever grows and says nothing', () => {
+    // Stopped is the resting state of every session that ever existed, so as a
+    // headline figure it is noise. It lives in the archive instead: a list you
+    // go to, not a number that follows you around.
+    renderDashboard({ sessions: [SESSIONS[3]] }); // one stopped session
+    // Active view draws no lines for it, so any "Stopped" on screen could only
+    // be a tile.
+    expect(screen.queryByText('Stopped')).toBeNull();
+    expect(screen.getByText('Running')).toBeTruthy();
   });
 
   it('draws one line per project and only its active stations by default', () => {

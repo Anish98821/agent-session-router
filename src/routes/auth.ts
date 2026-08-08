@@ -90,8 +90,18 @@ const LOGIN_PAGE = `<!doctype html>
          font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
          background:#0b0c0e; color:#e7e9ea; padding:1rem; }
   @media (prefers-color-scheme: light) { body { background:#fafafa; color:#16181a; } }
-  form { width:min(22rem,100%); display:grid; gap:.75rem; }
-  h1 { font-size:.75rem; letter-spacing:.12em; text-transform:uppercase; opacity:.6; margin:0; font-weight:500; }
+  form { width:min(22rem,100%); display:grid; gap:.75rem; justify-items:stretch; }
+  /* The mark, served from /brand — which is mounted AHEAD of the auth gate
+     precisely so this page can load it without a credential. Two files rather
+     than one plus filter:invert, which would turn the blue node orange. */
+  .mark { width:44px; height:44px; justify-self:center; margin-bottom:.25rem; }
+  .on-light { display:none; }
+  @media (prefers-color-scheme: light) {
+    .on-dark { display:none; }
+    .on-light { display:block; }
+  }
+  h1 { font-size:.75rem; letter-spacing:.12em; text-transform:uppercase; opacity:.6; margin:0; font-weight:500;
+       text-align:center; }
   input,button { font:inherit; padding:.6rem .7rem; border-radius:.4rem;
                  border:1px solid color-mix(in srgb, currentColor 22%, transparent);
                  background:transparent; color:inherit; }
@@ -100,6 +110,8 @@ const LOGIN_PAGE = `<!doctype html>
   p { margin:0; min-height:1.2em; font-size:.8rem; color:#f87171; }
 </style></head>
 <body><form method="POST" action="/login">
+  <img class="mark on-dark" src="/brand/icon-on-dark.png" alt="" width="44" height="44">
+  <img class="mark on-light" src="/brand/icon-on-light.png" alt="" width="44" height="44">
   <h1>agent-session-router</h1>
   <input type="password" name="token" placeholder="access token" autofocus
          autocomplete="current-password" aria-label="Access token">
