@@ -6,6 +6,7 @@ import { newSessionId } from '../lib/ids.js';
 import { logger } from '../lib/logger.js';
 import { assertAllowedDirectory } from '../lib/workspaceRoots.js';
 import { resolveProjectRoot } from '../lib/projectRoot.js';
+import { initialSessionName, normalizeSessionName } from '../lib/sessionName.js';
 import { config } from '../config.js';
 import type { CreateSessionInput, ReplyEvent, SessionRecord, SessionStatus } from '../types.js';
 import { PersistenceStore } from './persistence.js';
@@ -60,6 +61,16 @@ export class SessionRegistry {
       // existed, and it follows the current allowlist rather than the one in
       // force when the session was made.
       record.projectRoot = resolveProjectRoot(record.workDir, this.allowedRoots);
+      // Promote a pre-first-class name off the metadata bag, once. Before names
+      // were a field, `metadata.name` was the only way to label a session and
+      // the rail read it directly — so skipping this would silently blank every
+      // name the operator had already set. Deliberately NOT validated: a name
+      // that was accepted by an older build must survive an upgrade, and
+      // refusing to restore a record is far worse than carrying an odd label.
+      if (record.name === undefined) {
+        const legacy = record.metadata?.name?.trim();
+        if (legacy) record.name = legacy;
+      }
       this.records.set(record.id, record);
     }
     logger.info('Session registry restored', { count: this.records.size, resumable });
@@ -123,6 +134,10 @@ export class SessionRegistry {
   create(input: CreateSessionInput): SessionRecord {
     const adapter = this.getAdapter(input.agentType);
 
+    // Up here with the other input policy, and for the same reason: a name we
+    // are going to refuse must not cost the caller a spawned agent first.
+    const name = initialSessionName(input.name, input.metadata);
+
     // workDir policy is the ROUTER's, not an agent's, so it is enforced here
     // rather than in adapter.preflight — otherwise every future adapter has to
     // reimplement it and one that forgets is silently insecure. Runs before
@@ -146,6 +161,7 @@ export class SessionRegistry {
       createdAt: now,
       updatedAt: now,
       workDir: input.workDir,
+      name,
       projectRoot: resolveProjectRoot(input.workDir, this.allowedRoots),
       metadata: input.metadata ?? {},
       adapterInfo: {},
@@ -281,6 +297,35 @@ export class SessionRegistry {
 
   getHandle(id: string): AdapterHandle | undefined {
     return this.handles.get(id);
+  }
+
+  /**
+   * Renames a session, or clears the name when `name` is empty/null.
+   *
+   * Pure bookkeeping — it never touches the agent process, so unlike almost
+   * everything else on this class it is safe at any status. Renaming a stopped
+   * or errored session is in fact the common case: you go looking for what went
+   * wrong, and labelling it is how you keep track.
+   *
+   * `get` first, so an unknown id is a 404 before a bad name would be a 400 —
+   * the resource not existing is the more fundamental complaint.
+   */
+  rename(id: string, name: string | null | undefined): SessionRecord {
+    const existing = this.get(id);
+    const next = normalizeSessionName(name);
+
+    // Drop the legacy alias in the same breath, or CLEARING a name silently
+    // fails to stick. `restore` promotes `metadata.name` whenever the record
+    // has no name of its own, and an undefined name is not serialised at all —
+    // so a cleared name would come back from the metadata bag on the next
+    // router restart, and only then. Once a session has been renamed
+    // explicitly the field is authoritative, and an alias that survives to
+    // contradict it is a second source of truth by another name.
+    const metadata = { ...existing.metadata };
+    delete metadata.name;
+
+    this.patch(id, { name: next, metadata });
+    return this.get(id);
   }
 
   list(filter?: RegistryListFilter): SessionRecord[] {

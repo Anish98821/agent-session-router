@@ -16,6 +16,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { basename } from '@/lib/paths';
 
 function parseMetadata(text: string): Record<string, string> {
   const metadata: Record<string, string> = {};
@@ -42,6 +43,7 @@ interface Props {
 export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: Props) {
   const [agentType, setAgentType] = useState<AgentType>('claude');
   const [workDir, setWorkDir] = useState('');
+  const [name, setName] = useState('');
   const [metadata, setMetadata] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -59,6 +61,7 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
     if (!open) return;
     setAgentType('claude');
     setWorkDir(defaultWorkDir ?? '');
+    setName('');
     setMetadata('');
     setError(null);
   }, [open, defaultWorkDir]);
@@ -81,6 +84,9 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
       const record = await createSession({
         agentType,
         workDir: workDir.trim(),
+        // Omitted rather than sent empty, so an untouched field is indistinguishable
+        // from one that was never there — the server treats both as unnamed anyway.
+        name: name.trim() || undefined,
         metadata: parseMetadata(metadata),
       });
       toast.success('Session starting');
@@ -152,6 +158,28 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
                   Browse
                 </Button>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="name">
+                Name{' '}
+                <span className="font-sans font-normal text-muted-foreground">— optional</span>
+              </Label>
+              <Input
+                id="name"
+                name="name"
+                // The placeholder is the label this session would get if left
+                // blank, so the field explains the fallback instead of
+                // documenting it somewhere nobody reads.
+                placeholder={workDir.trim() ? basename(workDir.trim()) : 'What is this session for?'}
+                maxLength={80}
+                disabled={creating}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <p className="font-sans text-xs text-muted-foreground">
+                What the rail and the command palette will call it. Renameable later.
+              </p>
             </div>
 
             <div className="space-y-1.5">

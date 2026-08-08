@@ -771,9 +771,11 @@ Three things here are load-bearing:
 - **A row must not just repeat its group header.** The first cut rendered
   `basename(workDir)` per row, so a project's sessions all read identically and
   the list carried no information — the exact problem grouping was meant to
-  fix. `sessionLabel()` resolves metadata `name` → path relative to the project
-  root → short session id, and the second line carries status-in-words plus
-  age, which is what separates siblings.
+  fix. `sessionLabel()` resolves the session's `name` → path relative to the
+  project root → short session id, and the second line carries status-in-words
+  plus age, which is what separates siblings. (It read `metadata.name` until
+  names became first-class — see "Session names" below for why reading the bag
+  here now would be a way to disagree with the server.)
 
 Smaller decisions worth not undoing: the group header is **two sibling
 buttons** (toggle + "＋"), because a `<button>` nested inside a `<button>` is
@@ -784,6 +786,56 @@ is `sticky` so the project stays named while scrolling; and selecting a session
 inside a collapsed group **expands it** — a palette jump must never land on a
 hidden row. Header counts read `running/total`, so a folded project still
 reports whether anything is alive inside it.
+
+### Session names — one field, and a legacy alias that must not outlive it
+
+`SessionRecord.name` (optional), `src/lib/sessionName.ts`, `PATCH /sessions/:id`.
+
+Naming existed before this, badly: `sessionLabel()` read `metadata.name`, and
+the only way to set it was to type `name=…` into the create dialog's free-form
+metadata box. The read path was real, the write path was folklore.
+
+**`name` is now the only field anything reads.** `metadata.name` survives purely
+as an *input alias* — honoured by `create`, promoted onto the record by
+`restore` — because operators already had names set that way and an upgrade that
+silently blanks them is the worst kind of regression. The metadata entry is not
+deleted on create: the bag belongs to whoever sent it, and the two agree at that
+point anyway.
+
+**The bug that alias creates, and the one line that closes it.** `restore`
+promotes `metadata.name` whenever a record has no name, and an `undefined` name
+is not serialised at all — so *clearing* a name appeared to work and then came
+back on the next router restart, and only then. `rename` therefore deletes
+`metadata.name` as well as writing the field. `test/unit/sessionNames.test.ts`
+pins it, and was verified to fail against the version without the delete (the
+cleared name reappeared as `"from the bag"`). If you touch `rename`, keep the
+delete or re-verify that test still fails without it.
+
+Other decisions worth not undoing:
+
+- **Names are validated, not sanitised.** Over 80 characters, or containing
+  `\p{Cc}`/`\p{Cf}`, is a 400. The format-character half is the load-bearing
+  one: a bidi override (U+202E) re-orders how everything after it *renders*, and
+  the delete confirmation names the session in its prose — so a name could be
+  made to read as a different session in the one dialog that exists to stop you
+  killing the wrong thing. Stripping silently would leave the operator with a
+  name they did not type; refusing says so.
+- **`""`, `null`, `"   "` and absent all mean "no name"** — collapsed in one
+  place, `normalizeSessionName`, so "clear the name" never becomes a separate
+  branch at each call site. But **`PATCH` with no `name` key at all is a 400**,
+  not a no-op: a 200 for a request that changed nothing is how a client sending
+  the wrong shape goes unnoticed.
+- **`rename` works at any status**, unlike almost everything else on the
+  registry. Labelling the session you are debugging is the case the feature
+  exists for, so refusing on `error` would break the main use.
+- **`PATCH` deliberately misses the tight `POST /sessions` rate-limit rule**
+  (that rule matches on method as well as prefix). Renaming spawns nothing, so
+  it belongs in the general bucket.
+- **The rename editor is seeded once from the click, never synced from
+  `record`.** This is the composer bug in a different costume — a 3s poll tick
+  landing mid-rename would replace what the operator was typing with the
+  server's current name. Pinned in `sessionDetail.test.tsx` next to the
+  composer's own version of the same assertion.
 
 Path comparison in the webui goes through `samePath()`, not `===`: a real
 record on this machine had `workDir` `C:/Projects/x` against a server-derived

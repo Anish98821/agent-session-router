@@ -216,12 +216,24 @@ export function getSessionEvents(id: string): Promise<SessionEventsResponse> {
 export function createSession(input: {
   agentType: AgentType;
   workDir: string;
+  name?: string;
   metadata: Record<string, string>;
 }): Promise<SessionRecord> {
   return api<SessionRecord>('/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
+  });
+}
+
+/** Renames a session, or clears the name when given `null`. Returns the updated
+ * record. Touches no process, so it is allowed at any status — labelling a
+ * session you are debugging is the case this exists for. */
+export function renameSession(id: string, name: string | null): Promise<SessionRecord> {
+  return api<SessionRecord>(`/sessions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
   });
 }
 

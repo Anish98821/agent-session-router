@@ -154,9 +154,10 @@ Requires:
 
 ## API
 
-- `POST /sessions` — `{ agentType: 'claude' | 'codex', workDir: string, metadata?: object }` → `201` with the created `SessionRecord`, `501` for `codex` (not implemented yet), `400` if `workDir` doesn't exist, or `403` if it is outside the permitted roots (see `ROUTER_ALLOWED_ROOTS`, which defaults to your home directory).
+- `POST /sessions` — `{ agentType: 'claude' | 'codex', workDir: string, name?: string, metadata?: object }` → `201` with the created `SessionRecord`, `501` for `codex` (not implemented yet), `400` if `workDir` doesn't exist, or `403` if it is outside the permitted roots (see `ROUTER_ALLOWED_ROOTS`, which defaults to your home directory).
 - `GET /sessions` — list, optional `?agentType=` / `?status=` filters. Each record carries a derived `projectRoot` (the enclosing git repository, else the `workDir` itself), which the web UI groups by.
 - `GET /sessions/:id` — `404` if missing.
+- `PATCH /sessions/:id` — `{ name: string | null }` → `200` with the updated record. Renames the session; `null` or `""` clears the name. `400` if `name` is missing from the body, longer than 80 characters, or contains control characters. Allowed at any status — it touches no process. See "Naming sessions" below.
 - `POST /sessions/:id/resume` — relaunches a stopped session with its conversation intact → `202` with the record in `starting`. `409` if it is already running or has no resumable conversation, `501` if the agent type doesn't support it. See "Resuming a session after a restart" below.
 - `DELETE /sessions/:id` — stops the session, `204`.
 - `POST /webhooks/:sessionId` — `{ content: string, callback_url?: string, meta?: object }` → `202` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address.
@@ -249,6 +250,32 @@ Nothing to configure and nothing to create: the grouping is derived from
 `workDir` on every boot, so existing sessions are grouped retroactively. Each
 project header carries a **＋** that starts a session already pointed at that
 folder, and `Ctrl/Cmd+K` lists projects for jumping and for spawning into.
+
+## Naming sessions
+
+A session can carry a name, so a rail full of sessions in the same repo reads as
+what each one is *for* rather than as a column of identical folder names. Set it
+when you create the session, or rename it later from the pencil next to the
+title in the detail pane:
+
+```bash
+curl -X PATCH http://127.0.0.1:4500/sessions/sess_abc123 \
+  -H 'content-type: application/json' \
+  -d '{"name":"nightly deploy"}'
+```
+
+Renaming touches no process, so it works on a stopped or errored session too —
+labelling the one that broke is half the reason to want names at all. Send
+`null` or `""` to clear the name.
+
+Unnamed sessions are not second-class: the UI falls back to the path relative to
+the project root, and then to the short session id, so every row is always
+distinguishable.
+
+If you were labelling sessions with a `name` key in `metadata` before this
+existed, those names still work — they are promoted onto the record the first
+time the router restores it, and the metadata alias is dropped once you rename
+the session explicitly.
 
 ## Resuming a session after a restart
 

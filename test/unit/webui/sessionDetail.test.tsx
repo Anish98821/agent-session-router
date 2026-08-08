@@ -211,6 +211,97 @@ describe('SessionDetail delete flow', () => {
   }, 15000);
 });
 
+describe('SessionDetail rename', () => {
+  it('shows the name instead of the folder once one is set', async () => {
+    vi.stubGlobal('fetch', stubFetch({ ...RUNNING, name: 'nightly deploy' }));
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+
+    expect(await screen.findByRole('heading', { name: 'nightly deploy' })).toBeTruthy();
+    // The path is still right there underneath — a name adds a handle, it does
+    // not hide which folder the agent is actually running in.
+    expect(screen.getByText('C:\\Projects\\demo')).toBeTruthy();
+  });
+
+  it('keeps a half-typed name across a poll tick', async () => {
+    // Same bug class as the composer above, and the reason the editor is seeded
+    // once from the click rather than synced from `record`: a 3s tick landing
+    // mid-rename would otherwise replace what the operator was typing with the
+    // server's current name.
+    const user = userEvent.setup();
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Name this session' }));
+    const input = screen.getByLabelText('Session name');
+    await user.type(input, 'half-typed name');
+
+    const before = pollCount;
+    await waitFor(() => expect(pollCount).toBeGreaterThan(before), { timeout: 6000 });
+
+    expect((input as HTMLInputElement).value).toBe('half-typed name');
+    expect(screen.getByLabelText('Session name')).toBe(input);
+  }, 15000);
+
+  it('PATCHes the new name, and sends null when cleared', async () => {
+    const patched: Array<string | null> = [];
+    const base = stubFetch({ ...RUNNING, name: 'old name' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          patched.push((JSON.parse(String(init.body)) as { name: string | null }).name);
+          return new Response(JSON.stringify(RUNNING), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return base(input);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Rename session' }));
+    const input = screen.getByLabelText('Session name');
+    await user.clear(input);
+    await user.type(input, 'renamed');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patched).toEqual(['renamed']));
+
+    // Emptying the field clears the name, rather than needing a separate
+    // control the server would have to understand as a third case.
+    await user.click(await screen.findByRole('button', { name: 'Rename session' }));
+    await user.clear(screen.getByLabelText('Session name'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patched).toEqual(['renamed', null]));
+  }, 20000);
+
+  it('abandons the draft on Escape without sending anything', async () => {
+    const patched: string[] = [];
+    const base = stubFetch();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          patched.push(String(input));
+          return new Response(JSON.stringify(RUNNING), { status: 200 });
+        }
+        return base(input);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Name this session' }));
+    await user.type(screen.getByLabelText('Session name'), 'never mind{Escape}');
+
+    expect(screen.queryByLabelText('Session name')).toBeNull();
+    expect(patched).toHaveLength(0);
+    expect(await screen.findByRole('heading', { name: 'demo' })).toBeTruthy();
+  }, 15000);
+});
+
 describe('SessionDetail resume action', () => {
   const STOPPED: SessionRecord = {
     ...RUNNING,
