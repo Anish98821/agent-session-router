@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
 import type { SessionRecord } from '@/api';
 import { StatusDot } from '@/components/StatusDot';
+import { ALL_PROJECTS, ProjectSwitcher, type SelectedProject } from '@/components/ProjectSwitcher';
 import { Skeleton } from '@/components/ui/skeleton';
 import { groupByProject, sessionLabel } from '@/lib/grouping';
 import { formatRelative } from '@/lib/paths';
@@ -17,6 +18,9 @@ interface Props {
   onSelect: (id: string) => void;
   /** Spawn a session already pointed at this project. */
   onNewSessionIn: (projectRoot: string) => void;
+  /** Which project the rail is scoped to; `null` shows every project grouped. */
+  selectedProject: SelectedProject;
+  onSelectProject: (root: SelectedProject) => void;
 }
 
 const selectClass =
@@ -27,7 +31,8 @@ const COLLAPSED_KEY = 'asr.collapsedProjects';
 
 /** Collapsed groups persist across reloads — a project you have folded away
  * should stay folded, otherwise it silently unfolds itself and the control
- * feels broken. */
+ * feels broken. Only consulted in the all-projects view; scoping to a single
+ * project renders it flat, with nothing to fold. */
 function useCollapsedProjects() {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try {
@@ -79,11 +84,25 @@ export function SessionRail({
   onFiltersChange,
   onSelect,
   onNewSessionIn,
+  selectedProject,
+  onSelectProject,
 }: Props) {
   const filtered = filters.agentType || filters.status;
   const groups = groupByProject(sessions);
   const { collapsed, toggle, expand } = useCollapsedProjects();
   const selectedRef = useRef<HTMLButtonElement | null>(null);
+
+  // Scoping to one project renders its sessions FLAT. Inside a single project
+  // the group header would repeat what the switcher above it already says, and
+  // a collapse control whose only group is the one you explicitly asked for is
+  // a control that can only hide what you came to see.
+  // Falsy spellings all mean "all projects" — same normalisation as the
+  // switcher, so an unset prop can never read as a scope that matches nothing.
+  const scope: SelectedProject = selectedProject || ALL_PROJECTS;
+  const scopedGroups =
+    scope === ALL_PROJECTS ? groups : groups.filter((group) => group.root === scope);
+  const scopedSessions = scopedGroups.flatMap((group) => group.sessions);
+  const flat = scope !== ALL_PROJECTS;
 
   // A session selected from elsewhere (the command palette, a fresh create)
   // may sit inside a folded group or below the fold. Reveal it.
@@ -101,14 +120,84 @@ export function SessionRail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedRoot]);
 
+  function renderRow(session: SessionRecord) {
+    const selected = session.id === selectedId;
+    return (
+      <li key={session.id}>
+        <button
+          ref={selected ? selectedRef : undefined}
+          type="button"
+          onClick={() => onSelect(session.id)}
+          aria-current={selected ? 'true' : undefined}
+          className={cn(
+            'relative w-full border-b border-border px-3 py-2.5 text-left',
+            'hover:bg-accent/60',
+            // Selection is carried by an edge marker and a surface lift, never
+            // by hue — hue belongs to status alone.
+            selected && 'bg-accent',
+          )}
+        >
+          {selected && (
+            <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />
+          )}
+          <div className="flex items-center gap-2">
+            {/* Not the folder name: inside a project that is the project's own
+                name, so every row would read identically — the exact problem
+                grouping was meant to solve. */}
+            <span className="min-w-0 flex-1 truncate text-sm font-medium" title={session.workDir}>
+              {sessionLabel(session)}
+            </span>
+            <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
+              {session.agentType}
+            </span>
+          </div>
+          {/* The dot carries its own visible label here rather than the sr-only
+              one, so status is announced once and read in words as well as
+              colour. Age is what separates two sibling sessions at a glance. */}
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <StatusDot status={session.status} showLabel />
+            <span aria-hidden>·</span>
+            <span className="truncate">{formatRelative(session.createdAt)}</span>
+          </div>
+        </button>
+      </li>
+    );
+  }
+
   return (
     <>
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
         <span className="label-eyebrow">Sessions</span>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {groups.length > 1 ? `${groups.length} projects · ${sessions.length}` : sessions.length}
-        </span>
+        <span className="text-xs tabular-nums text-muted-foreground">{scopedSessions.length}</span>
       </div>
+
+      <ProjectSwitcher
+        projects={groups}
+        selected={scope}
+        onSelect={onSelectProject}
+        totalSessions={sessions.length}
+        trailing={
+          // Scoped to a project, "+" means "new session in THIS project" and
+          // needs no further target. Under All projects there is no one
+          // project to aim at, so the control belongs to the group headers
+          // below instead of pretending to a default.
+          flat && scopedGroups[0] ? (
+            <button
+              type="button"
+              onClick={() => onNewSessionIn(scopedGroups[0].root)}
+              aria-label={`New session in ${scopedGroups[0].name}`}
+              title={`New session in ${scopedGroups[0].name}`}
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded-md',
+                'text-muted-foreground hover:bg-accent hover:text-foreground',
+                'max-sm:size-9',
+              )}
+            >
+              <Plus className="size-3.5" />
+            </button>
+          ) : undefined
+        }
+      />
 
       <div className="flex shrink-0 gap-1.5 border-b border-border px-3 py-2">
         <select
@@ -158,121 +247,86 @@ export function SessionRail({
           </p>
         )}
 
-        {groups.map((group) => {
-          const isCollapsed = collapsed.has(group.root);
-          return (
-            <section key={group.root}>
-              {/* Sticky, so the project you are scrolled inside stays named.
-                  Two sibling buttons rather than one nested in the other: a
-                  <button> inside a <button> is invalid HTML and browsers
-                  resolve it unpredictably. */}
-              <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border bg-background pr-1">
-                <button
-                  type="button"
-                  onClick={() => toggle(group.root)}
-                  aria-expanded={!isCollapsed}
-                  // Named explicitly so a screen reader announces the project
-                  // rather than "router 1/2", and so the control is
-                  // unambiguous from the row titles below it.
-                  aria-label={`${group.name} project`}
-                  title={group.root}
-                  className={cn(
-                    'flex min-w-0 flex-1 items-center gap-1.5 py-2 pl-2 text-left hover:bg-accent/40',
-                    // Taller tap target on a phone: the rail is a drawer there
-                    // and these are the smallest controls in it.
-                    'max-sm:py-3',
-                  )}
-                >
-                  <ChevronRight
-                    aria-hidden
-                    className={cn(
-                      'size-3 shrink-0 text-muted-foreground transition-transform',
-                      !isCollapsed && 'rotate-90',
-                    )}
-                  />
-                  <span className="label-eyebrow min-w-0 flex-1 truncate">{group.name}</span>
-                  {/* running/total, so a folded project still reports whether
-                      anything is alive inside it. */}
-                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                    {group.runningCount > 0
-                      ? `${group.runningCount}/${group.sessions.length}`
-                      : group.sessions.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNewSessionIn(group.root)}
-                  aria-label={`New session in ${group.name}`}
-                  title={`New session in ${group.name}`}
-                  className={cn(
-                    'flex size-7 shrink-0 items-center justify-center rounded-md',
-                    'text-muted-foreground hover:bg-accent hover:text-foreground',
-                    'max-sm:size-9',
-                  )}
-                >
-                  <Plus className="size-3.5" />
-                </button>
-              </div>
+        {/* Scoped to a project that has nothing left in it after filtering.
+            Distinct from the message above, which is about having no sessions
+            at all — being told "no sessions yet" while the switcher reports
+            twelve of them reads as a bug. */}
+        {!error && !loading && sessions.length > 0 && scopedSessions.length === 0 && (
+          <p className="px-3 py-4 font-sans text-sm leading-relaxed text-muted-foreground">
+            Nothing in this project{filtered ? ' matches these filters' : ''}.{' '}
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() => onSelectProject(ALL_PROJECTS)}
+            >
+              Show all projects
+            </button>
+          </p>
+        )}
 
-              {!isCollapsed && (
-                <ul>
-                  {group.sessions.map((s) => {
-                    const selected = s.id === selectedId;
-                    return (
-                      <li key={s.id}>
-                        <button
-                          ref={selected ? selectedRef : undefined}
-                          type="button"
-                          onClick={() => onSelect(s.id)}
-                          aria-current={selected ? 'true' : undefined}
-                          className={cn(
-                            'relative w-full border-b border-border px-3 py-2.5 text-left',
-                            'hover:bg-accent/60',
-                            // Selection is carried by an edge marker and a
-                            // surface lift, never by hue — hue belongs to
-                            // status alone.
-                            selected && 'bg-accent',
-                          )}
-                        >
-                          {selected && (
-                            <span
-                              aria-hidden
-                              className="absolute inset-y-0 left-0 w-0.5 bg-foreground"
-                            />
-                          )}
-                          <div className="flex items-center gap-2">
-                            {/* Not the folder name: inside a group that is the
-                                project's own name, so every row would read
-                                identically — the exact problem grouping was
-                                meant to solve. */}
-                            <span
-                              className="min-w-0 flex-1 truncate text-sm font-medium"
-                              title={s.workDir}
-                            >
-                              {sessionLabel(s)}
-                            </span>
-                            <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
-                              {s.agentType}
-                            </span>
-                          </div>
-                          {/* The dot carries its own visible label here rather
-                              than the sr-only one, so status is announced once
-                              and read in words as well as colour. Age is what
-                              separates two sibling sessions at a glance. */}
-                          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <StatusDot status={s.status} showLabel />
-                            <span aria-hidden>·</span>
-                            <span className="truncate">{formatRelative(s.createdAt)}</span>
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          );
-        })}
+        {flat && <ul>{scopedSessions.map(renderRow)}</ul>}
+
+        {!flat &&
+          scopedGroups.map((group) => {
+            const isCollapsed = collapsed.has(group.root);
+            return (
+              <section key={group.root}>
+                {/* Sticky, so the project you are scrolled inside stays named.
+                    Two sibling buttons rather than one nested in the other: a
+                    <button> inside a <button> is invalid HTML and browsers
+                    resolve it unpredictably. */}
+                <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border bg-background pr-1">
+                  <button
+                    type="button"
+                    onClick={() => toggle(group.root)}
+                    aria-expanded={!isCollapsed}
+                    // Named explicitly so a screen reader announces the project
+                    // rather than "router 1/2", and so the control is
+                    // unambiguous from the row titles below it.
+                    aria-label={`${group.name} project`}
+                    title={group.root}
+                    className={cn(
+                      'flex min-w-0 flex-1 items-center gap-1.5 py-2 pl-2 text-left hover:bg-accent/40',
+                      // Taller tap target on a phone: the rail is a drawer there
+                      // and these are the smallest controls in it.
+                      'max-sm:py-3',
+                    )}
+                  >
+                    <ChevronRight
+                      aria-hidden
+                      className={cn(
+                        'size-3 shrink-0 text-muted-foreground transition-transform',
+                        !isCollapsed && 'rotate-90',
+                      )}
+                    />
+                    <span className="label-eyebrow min-w-0 flex-1 truncate">{group.name}</span>
+                    {/* running/total, so a folded project still reports whether
+                        anything is alive inside it. */}
+                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                      {group.runningCount > 0
+                        ? `${group.runningCount}/${group.sessions.length}`
+                        : group.sessions.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNewSessionIn(group.root)}
+                    aria-label={`New session in ${group.name}`}
+                    title={`New session in ${group.name}`}
+                    className={cn(
+                      'flex size-7 shrink-0 items-center justify-center rounded-md',
+                      'text-muted-foreground hover:bg-accent hover:text-foreground',
+                      'max-sm:size-9',
+                    )}
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
+                </div>
+
+                {!isCollapsed && <ul>{group.sessions.map(renderRow)}</ul>}
+              </section>
+            );
+          })}
       </div>
     </>
   );

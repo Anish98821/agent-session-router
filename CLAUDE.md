@@ -787,6 +787,63 @@ inside a collapsed group **expands it** — a palette jump must never land on a
 hidden row. Header counts read `running/total`, so a folded project still
 reports whether anything is alive inside it.
 
+### The rail scopes to ONE project; the dashboard is the cross-project view
+
+Grouping every project inline made the rail grow without bound (task 0062). It
+now has a **project switcher** (`webui/src/components/ProjectSwitcher.tsx`) at
+the top, and scoping to a project renders its sessions **flat** — inside one
+project a group header only repeats what the switcher already says, and its
+collapse control could then hide the very rows you asked for.
+
+- **"All projects" is a real entry, not the absence of a choice.** It keeps the
+  grouped view reachable rather than deleting it, and it is what the rail falls
+  back to. The sentinel is `ALL_PROJECTS` (`null`), and **every falsy spelling
+  normalises to it** in both the switcher and the rail. That is not defensive
+  padding: `undefined` compares unequal to `null`, so an unset prop read as "a
+  project is selected", matched nothing, and emptied the rail.
+- **The scope is deliberately NOT auto-reset when the project vanishes from the
+  list.** A scoped project can be absent for two reasons the client cannot tell
+  apart — its last session was removed, or the rail's status filter excluded all
+  of them. Resetting would silently discard the operator's choice every time
+  they filtered by a status that project happens to lack. Instead the switcher
+  keeps naming it (from the path, since there is no group to ask) and the rail
+  renders a scoped empty state carrying the way back. Saying "no sessions yet"
+  there — the *unscoped* message — reads as a bug while the switcher above is
+  counting sessions.
+- **Selecting a session re-scopes the rail if it lives elsewhere.** A jump from
+  the dashboard or the palette must never leave the detail pane describing a
+  session with no row — the same rule that makes a palette jump expand a
+  collapsed group.
+- The switcher is **not** in the topbar: CLAUDE.md reserves that for the
+  instance/host switcher, and the two would look alike while meaning very
+  different things ("which router" vs "what this rail is filtered to").
+- The palette's **Projects** group now *scopes* instead of selecting the
+  project's newest session, which discarded the choice just made.
+
+**The dashboard** (`/dashboard`, `DashboardPage.tsx`) answers "what is alive,
+everywhere". It renders in AppShell's main slot exactly like `/settings` — the
+SPA fallback is already `app.get('*')`, so no server change was needed.
+
+- **Why a railway and not a chart.** Nothing here is a magnitude; the question
+  is identity and state. So each project is a **line** and each session a
+  **station** — a rounded rectangle on a track. The shape carries the grouping.
+- **Projects are NOT colour-coded.** A per-project hue is exactly the
+  categorical palette this design system refuses, and it would put saturated
+  colour on something other than session state. Lines are told apart by plate
+  and position; the track is chrome, only the stations carry signal.
+- **`STATUS_META.edge` exists separately from `.border`.** `border-signal-error`
+  tints all four sides, which turned an errored station into a rose outline and
+  a line of them into a wall of colour. `edge` tints only the left rule.
+- **`starting` counts as active.** The most-documented failure mode in this
+  codebase is a session that never finishes starting; a view of "what is
+  running" that omits them hides exactly the sessions worth looking at.
+- Status tiles are **always all four, including zeroes** — a tile that vanishes
+  at zero reflows the row on a poll tick and makes "no errors" look like "errors
+  aren't shown here". One hero figure per view, in proportional figures
+  (`figure-display`), because the global `tnum` makes a 48px number read loose.
+- The track **scrolls inside its own container**; the page must never scroll
+  sideways. Verified at 320/390px by the iframe method below.
+
 ### Session names — one field, and a legacy alias that must not outlive it
 
 `SessionRecord.name` (optional), `src/lib/sessionName.ts`, `PATCH /sessions/:id`.

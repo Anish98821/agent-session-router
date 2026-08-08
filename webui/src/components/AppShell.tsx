@@ -1,4 +1,4 @@
-import { LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react';
+import { LayoutGrid, LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { logout } from '@/api';
 import { useLinkProps } from '@/lib/router';
@@ -17,6 +17,7 @@ export function AppShell({
   onNewSession,
   onOpenPalette,
   settingsActive = false,
+  dashboardActive = false,
   railOpen,
   onToggleRail,
   authRequired = false,
@@ -27,6 +28,8 @@ export function AppShell({
   onOpenPalette: () => void;
   /** Whether /settings is the current route, so the gear can show it. */
   settingsActive?: boolean;
+  /** Whether /dashboard is the current route. */
+  dashboardActive?: boolean;
   railOpen: boolean;
   onToggleRail: () => void;
   /** Passed in rather than fetched here — this component owns no data
@@ -35,6 +38,7 @@ export function AppShell({
 }) {
   const { theme, toggle } = useTheme();
   const settingsLink = useLinkProps('/settings');
+  const dashboardLink = useLinkProps('/dashboard');
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -75,6 +79,23 @@ export function AppShell({
           <Search className="size-3.5" />
           <span className="text-xs">Search</span>
           <kbd className="ml-1 rounded border border-border px-1 text-[10px] leading-4">⌘K</kbd>
+        </Button>
+
+        {/* A real anchor for the same reason as Settings: /dashboard is a
+            route, so middle-click and ctrl-click must open a tab. */}
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className={cn('size-8', dashboardActive && 'bg-accent text-foreground')}
+        >
+          <a
+            {...dashboardLink}
+            aria-label="Dashboard"
+            aria-current={dashboardActive ? 'page' : undefined}
+          >
+            <LayoutGrid className="size-4" />
+          </a>
         </Button>
 
         <Button

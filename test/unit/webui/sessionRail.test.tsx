@@ -50,6 +50,10 @@ function renderRail(over: Partial<React.ComponentProps<typeof SessionRail>> = {}
     onFiltersChange: vi.fn(),
     onSelect: vi.fn(),
     onNewSessionIn: vi.fn(),
+    // null is "all projects" — the grouped view these tests were written
+    // against, which is still what the rail shows until a project is picked.
+    selectedProject: null,
+    onSelectProject: vi.fn(),
     ...over,
   };
   render(<SessionRail {...props} />);
@@ -155,5 +159,89 @@ describe('SessionRail project grouping', () => {
     expect(screen.getByRole('button', { name: 'legacy project' })).toBeTruthy();
     expect(screen.getAllByText('legacy')).toHaveLength(1); // header only
     expect(screen.getByText('Running')).toBeTruthy(); // and its row rendered
+  });
+});
+
+describe('SessionRail scoped to one project', () => {
+  it('shows only that project, flat, with no group headers', () => {
+    renderRail({ selectedProject: 'C:\\Projects\\router' });
+
+    // Its two sessions are there...
+    expect(screen.getByText('webui')).toBeTruthy();
+    expect(screen.getByText('a')).toBeTruthy();
+    // ...the other project's is not...
+    expect(screen.queryByText('c')).toBeNull();
+    // ...and the group header is gone: inside a single project it would only
+    // repeat what the switcher above it already says, and its collapse control
+    // could then hide the very rows the operator asked to see.
+    expect(screen.queryByRole('button', { name: 'router project' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'other project' })).toBeNull();
+  });
+
+  it('aims the "+" at the scoped project without needing a group header', () => {
+    const props = renderRail({ selectedProject: 'C:\\Projects\\router' });
+    screen.getByRole('button', { name: 'New session in router' }).click();
+    expect(props.onNewSessionIn).toHaveBeenCalledWith('C:\\Projects\\router');
+  });
+
+  it('keeps the scope when a filter hides the project, and names it from the path', () => {
+    // A scoped project absent from the list means either "its last session was
+    // removed" or "the status filter excluded all of them" — indistinguishable
+    // from the client. Auto-resetting would silently discard the operator's
+    // choice every time they filtered by a status that project lacks, so the
+    // scope survives and the switcher still names it.
+    const props = renderRail({
+      selectedProject: 'C:\\Projects\\router',
+      sessions: [SESSIONS[2]], // only the 'other' project came back
+    });
+
+    expect(props.onSelectProject).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Switch project/ }).textContent).toContain('router');
+  });
+
+  it('offers a way back instead of claiming there are no sessions', async () => {
+    const user = userEvent.setup();
+    // Saying "no sessions yet" — the unscoped empty message — reads as a bug
+    // when the switcher above it is counting sessions. The scoped case gets its
+    // own message, and an exit.
+    const props = renderRail({
+      selectedProject: 'C:\\Projects\\router',
+      sessions: [SESSIONS[2]],
+    });
+
+    expect(screen.queryByText(/No sessions yet/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show all projects' }));
+    expect(props.onSelectProject).toHaveBeenCalledWith(null);
+  });
+
+  it('treats an unset scope as all projects rather than a match-nothing filter', () => {
+    // undefined compares unequal to the null sentinel, so an unset prop used to
+    // read as "a project is selected" and emptied the rail.
+    renderRail({ selectedProject: undefined as unknown as null });
+    expect(screen.getByRole('button', { name: 'router project' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'other project' })).toBeTruthy();
+  });
+});
+
+describe('ProjectSwitcher', () => {
+  it('names the current scope and switches to another project', async () => {
+    const user = userEvent.setup();
+    const props = renderRail({ selectedProject: 'C:\\Projects\\router' });
+
+    const trigger = screen.getByRole('button', { name: /Switch project/ });
+    expect(trigger.textContent).toContain('router');
+
+    await user.click(trigger);
+    await user.click(within(screen.getByRole('listbox')).getByText('other'));
+    expect(props.onSelectProject).toHaveBeenCalledWith('C:\\Projects\\other');
+  });
+
+  it('offers an explicit All projects entry, so grouping stays reachable', async () => {
+    const user = userEvent.setup();
+    const props = renderRail({ selectedProject: 'C:\\Projects\\router' });
+
+    await user.click(screen.getByRole('button', { name: /Switch project/ }));
+    await user.click(within(screen.getByRole('listbox')).getByText('All projects'));
+    expect(props.onSelectProject).toHaveBeenCalledWith(null);
   });
 });

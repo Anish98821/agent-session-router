@@ -198,6 +198,16 @@
   @apply font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
 }
 
+@utility figure-display {
+  /* For a large standalone number (the dashboard's hero count). The body sets
+     `tnum` globally so columns of timestamps and ports align, but tabular
+     figures give every digit the width of a `0` — at 48px a value like `121`
+     reads visibly loose and off-centre. Tabular is for columns; a headline
+     number wants the font's proportional widths. */
+  font-feature-settings: 'tnum' 0;
+  font-variant-numeric: proportional-nums;
+}
+
 @utility no-scrollbar {
   /* For strips that must stay swipeable on touch (the detail tabs at 320px)
      without a scrollbar eating vertical space or showing a stray track. */

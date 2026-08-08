@@ -1,4 +1,4 @@
-import type { SessionRecord } from '@/api';
+import type { SessionRecord, SessionStatus } from '@/api';
 import { basename, relativeFrom } from '@/lib/paths';
 
 export interface ProjectGroup {
@@ -9,6 +9,23 @@ export interface ProjectGroup {
   sessions: SessionRecord[];
   /** Sessions currently running, for the at-a-glance count on the header. */
   runningCount: number;
+  /** Running *or* starting. What the dashboard and the switcher count, because
+   * "is anything alive in here" is the question they answer, and a session
+   * mid-spawn is alive — it is holding the workDir and a channel port. */
+  activeCount: number;
+  /** Errored sessions, surfaced separately: a project with a failure in it is
+   * the one you want to open, and folding that into a total hides it. */
+  errorCount: number;
+}
+
+/** Alive right now, in the sense the dashboard means it.
+ *
+ * `starting` counts. A session that is mid-spawn holds its workDir and its
+ * channel port, and the single most-documented failure mode in this codebase is
+ * one that never finishes starting — so a view of "what is running" that
+ * silently omits them hides exactly the sessions worth looking at. */
+export function isActive(session: SessionRecord): boolean {
+  return session.status === 'running' || session.status === 'starting';
 }
 
 /**
@@ -31,11 +48,20 @@ export function groupByProject(sessions: SessionRecord[]): ProjectGroup[] {
     const root = session.projectRoot || session.workDir;
     let group = groups.get(root);
     if (!group) {
-      group = { root, name: basename(root), sessions: [], runningCount: 0 };
+      group = {
+        root,
+        name: basename(root),
+        sessions: [],
+        runningCount: 0,
+        activeCount: 0,
+        errorCount: 0,
+      };
       groups.set(root, group);
     }
     group.sessions.push(session);
     if (session.status === 'running') group.runningCount += 1;
+    if (isActive(session)) group.activeCount += 1;
+    if (session.status === 'error') group.errorCount += 1;
   }
 
   for (const group of groups.values()) {
@@ -73,6 +99,18 @@ export function sessionLabel(session: SessionRecord): string {
   if (relative) return relative;
 
   return session.id.replace(/^sess_/, '').slice(0, 8);
+}
+
+/** How many sessions sit in each status, for the dashboard's tiles.
+ *
+ * Every status is present with an explicit zero rather than only the ones that
+ * occur. A tile that vanishes when its count reaches zero makes the row reflow
+ * on a poll tick and, worse, makes "no errors" indistinguishable from "the
+ * error tile isn't a thing this dashboard shows". */
+export function statusTotals(sessions: SessionRecord[]): Record<SessionStatus, number> {
+  const totals: Record<SessionStatus, number> = { running: 0, starting: 0, stopped: 0, error: 0 };
+  for (const session of sessions) totals[session.status] += 1;
+  return totals;
 }
 
 /** The group a session belongs to, or undefined if it isn't in the list. */

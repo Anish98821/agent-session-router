@@ -3,17 +3,50 @@ import { authStatus, listSessions, onLocked } from '@/api';
 import type { SessionRecord } from '@/api';
 import { AppShell } from '@/components/AppShell';
 import { CommandPalette } from '@/components/CommandPalette';
+import { DashboardPage } from '@/components/DashboardPage';
 import { LockScreen } from '@/components/LockScreen';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
+import { ALL_PROJECTS, type SelectedProject } from '@/components/ProjectSwitcher';
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
 import { SettingsPage } from '@/components/SettingsPage';
+import { projectRootOf } from '@/lib/grouping';
 import { navigate, useRoute } from '@/lib/router';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
 import { usePoll } from '@/usePoll';
 
 const POLL_MS = 3000;
+const PROJECT_KEY = 'asr.selectedProject';
+
+/** Which project the rail is scoped to, remembered across reloads.
+ *
+ * Persisted for the same reason collapsed groups are: coming back to a rail
+ * showing every project again, after deliberately narrowing it, reads as the
+ * setting having been ignored. The stored root is validated on use rather than
+ * on load — the folder may be gone by the next session, and the switcher
+ * already falls back to all projects when its selection stops existing. */
+function useSelectedProject() {
+  const [selected, setSelected] = useState<SelectedProject>(() => {
+    try {
+      return localStorage.getItem(PROJECT_KEY) || ALL_PROJECTS;
+    } catch {
+      return ALL_PROJECTS;
+    }
+  });
+
+  const select = useCallback((root: SelectedProject) => {
+    setSelected(root);
+    try {
+      if (root === ALL_PROJECTS) localStorage.removeItem(PROJECT_KEY);
+      else localStorage.setItem(PROJECT_KEY, root);
+    } catch {
+      // Storage disabled: the scope still works for this page view.
+    }
+  }, []);
+
+  return [selected, select] as const;
+}
 
 export function App() {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
@@ -30,8 +63,10 @@ export function App() {
   const [railOpen, setRailOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [selectedProject, setSelectedProject] = useSelectedProject();
   const route = useRoute();
   const onSettings = route === '/settings';
+  const onDashboard = route === '/dashboard';
 
   // Fetched once: whether the router has a token configured at all, which
   // decides if a "Sign out" control would do anything. Settings pushes an
@@ -71,13 +106,26 @@ export function App() {
   useEffect(() => refresh(), [refresh]);
   usePoll(refresh, POLL_MS);
 
-  // Selecting a session from the rail or the palette while on /settings has to
-  // take you back to the sessions view, or the click appears to do nothing.
-  const selectSession = useCallback((id: string) => {
-    setSelectedId(id);
-    setRailOpen(false);
-    navigate('/');
-  }, []);
+  // Selecting a session from the rail, the palette or the dashboard while on
+  // another route has to take you back to the sessions view, or the click
+  // appears to do nothing.
+  const selectSession = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      setRailOpen(false);
+      navigate('/');
+      // A jump must never land on a row the rail is not showing. Selecting a
+      // session from the dashboard or the palette can name one in a different
+      // project than the rail is scoped to, which would leave the detail pane
+      // describing a session with no corresponding row — the same rule that
+      // makes a palette jump expand a collapsed group.
+      if (selectedProject !== ALL_PROJECTS) {
+        const root = projectRootOf(sessions, id);
+        if (root && root !== selectedProject) setSelectedProject(root);
+      }
+    },
+    [sessions, selectedProject, setSelectedProject],
+  );
 
   const newSessionAnywhere = useCallback(() => {
     setNewSessionDir(undefined);
@@ -94,6 +142,17 @@ export function App() {
     setRailOpen(false);
   }, []);
 
+  // Scoping the rail is a navigation act: from the dashboard or the palette it
+  // means "show me this project", which is useless if you are left looking at
+  // a different page.
+  const selectProject = useCallback(
+    (root: SelectedProject) => {
+      setSelectedProject(root);
+      navigate('/');
+    },
+    [setSelectedProject],
+  );
+
   return (
     <ThemeProvider>
       <AppShell
@@ -103,6 +162,7 @@ export function App() {
         onNewSession={newSessionAnywhere}
         onOpenPalette={() => setPaletteOpen(true)}
         settingsActive={onSettings}
+        dashboardActive={onDashboard}
         rail={
           <SessionRail
             sessions={sessions}
@@ -113,11 +173,22 @@ export function App() {
             onFiltersChange={setFilters}
             onSelect={selectSession}
             onNewSessionIn={newSessionIn}
+            selectedProject={selectedProject}
+            onSelectProject={setSelectedProject}
           />
         }
       >
         {onSettings ? (
           <SettingsPage onAuthChanged={(status) => setAuthRequired(status.required)} />
+        ) : onDashboard ? (
+          <DashboardPage
+            sessions={sessions}
+            loading={loading}
+            error={listError}
+            onSelectSession={selectSession}
+            onSelectProject={selectProject}
+            onNewSessionIn={newSessionIn}
+          />
         ) : selectedId ? (
           // Keyed by session id so switching sessions remounts the pane,
           // discarding the previous session's composer state rather than
@@ -162,6 +233,8 @@ export function App() {
         onNewSession={newSessionAnywhere}
         onNewSessionIn={newSessionIn}
         onOpenSettings={() => navigate('/settings')}
+        onSelectProject={selectProject}
+        onOpenDashboard={() => navigate('/dashboard')}
       />
 
       {/* Rendered over the app rather than replacing it: the lock can appear on
