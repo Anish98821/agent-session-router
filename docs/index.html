@@ -838,15 +838,83 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
     </div>
   </section>
 
-  <section class="wrap section" id="how">
-    <p class="eyebrow">How it works</p>
-    <h2>Start a session, then post to its id.</h2>
+  <!-- SECTION 2 of 5 (task 0057). The sender's whole surface area is one URL
+       and one field, and the page was underselling that by only ever showing
+       the full JSON envelope. The route is deliberately lenient — a body that
+       isn't a JSON envelope is taken as the content verbatim (see
+       routes/webhooks.ts) — so the honest minimum is `curl -d 'text'`, and
+       showing that first is what makes "simplified" a demonstration rather
+       than an adjective. The envelope is then the opt-in, not the baseline. -->
+  <section class="wrap section" id="webhook">
+    <p class="eyebrow">The interface</p>
+    <h2>The sender side is one POST.</h2>
+    <p class="lede prose">
+      A URL with a session id in it, and the text you want the agent to see.
+      There is no SDK, no handshake and no schema to learn before the first
+      call works.
+    </p>
+
+    <div class="two">
+      <pre><code><span class="c-dim"># the whole interface, honestly</span>
+curl -X POST localhost:4500/webhooks/sess_abc123 \
+  -d 'build #42 failed on main'
+
+<span class="c-run">202</span> <span class="c-dim">{ "eventId": "evt_9f21" }</span></code></pre>
+      <pre><code><span class="c-dim"># the envelope, when you want a reply back</span>
+curl -X POST localhost:4500/webhooks/sess_abc123 \
+  -H 'content-type: application/json' \
+  -d '{"content":"build #42 failed on main",
+       "callback_url":"https://ci.example.com/hook"}'
+
+<span class="c-run">202</span> <span class="c-dim">reply POSTed there when it lands</span></code></pre>
+    </div>
+
+    <p class="lede prose" style="margin-top:26px">
+      A body that isn't a JSON envelope is taken as the content verbatim, so
+      anything that can already <code>curl</code> is already a sender. Those are
+      the only two shapes; the fields are all of them:
+    </p>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Field</th><th>Required</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>content</code></td>
+            <td>yes</td>
+            <td class="prose">What the session receives. Up to 64&nbsp;KB.</td>
+          </tr>
+          <tr>
+            <td><code>callback_url</code></td>
+            <td>no</td>
+            <td class="prose">
+              Where the agent's reply is POSTed. Validated at this call, not at
+              reply time, so a URL your policy refuses fails now rather than
+              vanishing into a log an hour later.
+            </td>
+          </tr>
+          <tr>
+            <td><code>meta</code></td>
+            <td>no</td>
+            <td class="prose">
+              String pairs carried alongside the event — a build number, a
+              commit, whatever the sender wants back in its own callback.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <ol class="steps">
       <li class="step">
         <div>
           <h3>Start a session in a folder</h3>
-          <p class="prose">One POST. You get an id back.</p>
+          <p class="prose">
+            One POST to <code>/sessions</code>, or the New session button. You
+            get an id back.
+          </p>
         </div>
       </li>
       <li class="step">
@@ -858,25 +926,15 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       <li class="step">
         <div>
           <h3>The answer comes back out</h3>
-          <p class="prose">To your <code>callback_url</code>, when the agent replies.</p>
+          <p class="prose">
+            To your <code>callback_url</code>, when the agent replies — carrying
+            the <code>eventId</code> the 202 gave you, so a sender with several
+            in flight can tell them apart.
+          </p>
         </div>
       </li>
     </ol>
 
-    <div class="two">
-      <pre><code><span class="c-dim"># start a session in a project</span>
-curl -X POST localhost:4500/sessions \
-  -d '{"agentType":"claude",
-       "workDir":"~/code/api"}'
-
-<span class="c-run">201</span> <span class="c-dim">{ "id": "sess_abc123", … }</span></code></pre>
-      <pre><code><span class="c-dim"># send it your CI failure</span>
-curl -X POST localhost:4500/webhooks/sess_abc123 \
-  -d '{"content":"build #42 failed on main",
-       "callback_url":"https://ci.example.com/hook"}'
-
-<span class="c-run">202</span> <span class="c-dim">handed to the session</span></code></pre>
-    </div>
     <!-- docs/ carries .nojekyll, so a relative architecture.md is served as raw
          text rather than rendered. Point at the blob URL, which renders. -->
     <p class="hero-links" style="margin-top:26px">
