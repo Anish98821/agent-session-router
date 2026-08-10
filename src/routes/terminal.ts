@@ -18,6 +18,73 @@ type ClientMessage =
 
 const TERMINAL_PATH = /^\/sessions\/([^/]+)\/terminal$/;
 
+/** How often the server pings an attached terminal.
+ *
+ * THE SERVER PINGS, NOT THE CLIENT, and that is not a style choice: the browser
+ * WebSocket API has no `ping()` — JS cannot send a control frame. What it does
+ * do is answer a Ping with a Pong automatically (RFC 6455 §5.5.2), in the
+ * browser's own WebSocket stack. So a server-side ping is the only way to get
+ * traffic flowing in BOTH directions on an otherwise idle terminal, which is
+ * exactly what an intermediary's idle timer is watching for.
+ *
+ * The interval has to sit under the tightest timeout in front of us, and those
+ * are shorter than people expect:
+ *
+ *   nginx  `proxy_read_timeout`   60s   (default)
+ *   Cloudflare proxied WebSocket 100s
+ *   GCP HTTPS LB backend          30s   (default)
+ *
+ * 15s is chosen so that TWO pings fit inside the smallest of them. One would be
+ * arithmetically enough — each ping resets the idle timer — but it leaves no
+ * margin for a timer the event loop ran late under load, and being wrong here
+ * costs the operator a dead terminal rather than a retry. The cost of the
+ * second ping is a few bytes a minute per attached terminal, which is nothing
+ * beside the pty's own output.
+ */
+export const TERMINAL_HEARTBEAT_MS = 15_000;
+
+/** Missed pongs before a socket is considered dead and torn down.
+ *
+ * Not 1. A single missed pong is a hiccup — a GC pause, a phone switching from
+ * Wi-Fi to cellular — and killing a working terminal over one is worse than
+ * carrying a dead one for another 20s. Two gives ~40-60s to reap, while still
+ * being far quicker than the never that came before. */
+const MAX_MISSED_PONGS = 2;
+
+/** Per-socket liveness, kept OUTSIDE the socket object.
+ *
+ * The usual `ws.isAlive = true` pattern bolts an untyped property onto a
+ * library type, which then needs a cast at every use. A WeakMap keys the same
+ * state off the socket and lets it be collected with it. */
+const missedPongs = new WeakMap<WebSocket, number>();
+
+/** One pass of the heartbeat, extracted so it can be tested without waiting
+ * {@link TERMINAL_HEARTBEAT_MS} of real time or faking the clock.
+ *
+ * Takes the minimum surface it needs rather than a full WebSocket, so a test
+ * can hand it a pair of spies. */
+export type HeartbeatSocket = Pick<WebSocket, "ping" | "terminate">;
+
+export function runHeartbeatSweep(clients: Iterable<HeartbeatSocket>): void {
+  for (const ws of clients) {
+    const socket = ws as WebSocket;
+    const missed = missedPongs.get(socket) ?? 0;
+    if (missed >= MAX_MISSED_PONGS) {
+      // terminate(), not close(): a half-open socket will never complete a
+      // closing handshake, which is the entire case this branch exists for.
+      ws.terminate();
+      continue;
+    }
+    missedPongs.set(socket, missed + 1);
+    ws.ping();
+  }
+}
+
+/** Called on every pong, and once when a terminal attaches. */
+export function markSocketAlive(ws: WebSocket): void {
+  missedPongs.set(ws, 0);
+}
+
 /** Rejects an upgrade with a real HTTP status.
  *
  * Accepting the socket and then closing it would leave the browser showing a
@@ -64,6 +131,25 @@ export function attachTerminalSocket(
   // noServer: we do the routing ourselves so non-terminal upgrades are left
   // alone rather than swallowed.
   const wss = new WebSocketServer({ noServer: true });
+
+  // The heartbeat sweep. Two jobs, and both matter:
+  //
+  // 1. KEEPS THE CONNECTION ALIVE. An idle terminal sends nothing for as long
+  //    as the operator is reading, and every proxy in the path is watching for
+  //    exactly that. Cloudflare cut ours at 100s; nginx's default would cut it
+  //    at 60. The ping (and the browser's automatic pong) is traffic, so the
+  //    idle timer never fires.
+  // 2. REAPS DEAD SOCKETS. A laptop that sleeps or a phone that loses signal
+  //    leaves a socket that is open as far as this process knows: no close
+  //    frame ever arrives, so the pty attachment leaks and keeps buffering
+  //    output for a listener that is gone. Nothing detected this before.
+  const sweep = setInterval(() => runHeartbeatSweep(wss.clients), TERMINAL_HEARTBEAT_MS);
+
+  // unref so an idle heartbeat never holds the process open. Without it, a
+  // router with no attached terminals would refuse to exit, and every test
+  // touching this module would hang after its assertions passed.
+  sweep.unref?.();
+  wss.on("close", () => clearInterval(sweep));
 
   server.on("upgrade", (request, socket, head) => {
     const url = request.url ?? "";
@@ -171,6 +257,11 @@ function handleConnection(
   }
 
   logger.info("Terminal attached", { sessionId, agentType });
+
+  // Reset on every pong, so a live socket never accumulates strikes. The
+  // browser sends these itself; nothing in the webui client has to cooperate.
+  markSocketAlive(ws);
+  ws.on("pong", () => markSocketAlive(ws));
 
   // History first, so a terminal opened mid-session shows what already
   // happened instead of an empty screen.

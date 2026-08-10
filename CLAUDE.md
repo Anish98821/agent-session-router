@@ -1110,6 +1110,59 @@ implement it. Never make the core assume a session has a terminal.
    not-yet-laid-out terminal legitimately measures 0; clamping it up to 2
    resizes the real pty and wrecks the view for every other attached client.
 
+### The terminal heartbeat — THE SERVER PINGS, because the browser cannot
+
+`TERMINAL_HEARTBEAT_MS` (15s) in `routes/terminal.ts`. There was no keepalive at
+all, which cost two things that both looked like something else:
+
+- **The operator had to keep hitting Reconnect.** Every proxy in the path closes
+  an idle WebSocket on its own schedule, and they are tighter than people
+  expect: **Cloudflare 100s**, **nginx `proxy_read_timeout` 60s by default**,
+  **GCP HTTPS LB 30s**. Reading output for two minutes without typing was enough
+  to be cut off. Note this is emphatically **not** a Cloudflare quirk to escape
+  by self-hosting — stock nginx is *stricter*, so a "real server" deployment
+  would have made it worse, not better.
+- **Dead sockets leaked.** A laptop that sleeps or a phone that loses signal
+  never sends a close frame, so the socket stayed open as far as this process
+  knew and its pty attachment went on buffering output for a listener that no
+  longer existed. Nothing detected that before.
+
+**The direction is forced, not chosen.** The browser WebSocket API has no
+`ping()` — JS cannot send a control frame. Browsers *answer* a Ping with a Pong
+automatically, inside their own WebSocket stack (RFC 6455 §5.5.2). So a
+server-initiated ping is the only way to get bytes moving in both directions on
+an idle terminal, and **nothing in `webui/` participates** — there is no client
+code to keep in sync, which is the nice property of doing it this way.
+
+Details worth not undoing:
+
+- **15s is two pings inside the tightest window (30s).** One is arithmetically
+  enough since each ping resets the idle timer; the second is margin for a timer
+  the event loop ran late, and being wrong costs a dead terminal rather than a
+  retry. `terminalHeartbeat.test.ts` pins the relationship rather than the
+  number, so raising it has to keep clearing 30s.
+- **Two missed pongs before reaping, not one.** A GC pause or a Wi-Fi-to-
+  cellular handover can cost a single pong, and killing a working terminal over
+  one is worse than carrying a dead one for another interval.
+- **`terminate()`, not `close()`**, for a reaped socket: a half-open connection
+  will never complete a closing handshake, which is the whole case that branch
+  exists for.
+- **The sweep interval is `unref`'d.** Without it a router with no attached
+  terminals refuses to exit, and every test touching this module hangs after its
+  assertions pass.
+- **Liveness lives in a `WeakMap`, not an `isAlive` property bolted onto the
+  socket** — the usual pattern needs a cast at every use, and the map lets the
+  state be collected with the socket.
+
+`runHeartbeatSweep` is exported separately so the logic is testable without
+waiting 15s of real time or faking the clock — same reasoning as
+`buildClaudeArgs` and `clampedTerminalHeight`.
+
+**Still not done, and deliberate**: the client does not auto-reconnect. A reaped
+or proxy-closed socket still shows the Reconnect button. With the heartbeat in
+place that should now be rare enough not to matter; if it doesn't turn out that
+way, auto-reconnect with a backoff is the next thing, not a shorter interval.
+
 **Resize policy:** the pty has one size, so with several terminals attached the
 most recent resize wins — one client shrinking its window shrinks everyone's.
 Acceptable for a single-operator tool; documented rather than left to surprise.

@@ -108,6 +108,30 @@ spawn, MCP handshake, port bind — is measured at ~2.6s on an unloaded laptop
 and a small VPS is neither unloaded nor a laptop. Raise it further before
 suspecting a bug.
 
+**Whatever terminates TLS in front of this has an idle timeout, and it applies
+to the terminal WebSocket.** The router pings every attached terminal every 15s
+(`TERMINAL_HEARTBEAT_MS`), which is what keeps the socket from being culled
+mid-session, so in the normal case there is nothing to configure.
+
+Know the numbers anyway, because the instinct that self-hosting escapes this is
+backwards — **nginx's default is stricter than Cloudflare's**:
+
+| In front of the router | Idle timeout | Note |
+|---|---|---|
+| nginx | **60s** (`proxy_read_timeout` default) | tighter than the tunnel |
+| Cloudflare tunnel | 100s | not adjustable below Enterprise |
+| GCP HTTPS LB | 30s (backend default) | tightest of these |
+| AWS ALB | 60s (default idle timeout) | adjustable |
+| Caddy, Traefik | none by default | survives on its own |
+
+The heartbeat clears all of them. If you shorten a proxy's timeout below ~30s,
+raise the heartbeat's frequency to match rather than discovering it as "the
+terminal keeps disconnecting". For nginx the conventional belt-and-braces is
+`proxy_read_timeout 7d;` on the terminal location.
+
+Note this is also why a stateful NAT or firewall between operator and router is
+not a problem any more: an idle terminal is no longer idle at the TCP level.
+
 ## Security posture: this is a real escalation
 
 On the laptop the router is behind a tunnel you control, on a machine that is
