@@ -943,33 +943,64 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
     </p>
   </section>
 
-  <section class="wrap section" id="features">
-    <p class="eyebrow">What's in it</p>
-    <h2>A session manager, not just a webhook sink.</h2>
+  <!-- SECTION 3 of 5 (task 0058). The old #features grid was a mixed bag —
+       management, security and the terminal in one list of six, which argued
+       nothing. Routing is the primitive; the reason you keep the thing running
+       is that it also KEEPS the sessions. So the cards here are only the ones
+       about a session's life over time, the security pair is back in #security
+       where the argument for it lives, and the terminal has its own section
+       below rather than a card that undersells it. -->
+  <section class="wrap section" id="manager">
+    <p class="eyebrow">Beyond routing</p>
+    <h2>Not just a session router. A session manager.</h2>
+    <p class="lede prose">
+      Routing is the primitive. What makes it something you leave running is
+      everything around it — sessions that outlive a restart, are filed where
+      you would look for them, and can be found when there are thirty.
+    </p>
     <div class="grid3">
       <div class="panel">
-        <h3>Browser terminal</h3>
-        <p class="prose">Attach to any session's pty. Detaching never kills it.</p>
-      </div>
-      <div class="panel">
-        <h3>Scoped keys</h3>
-        <p class="prose">CI gets a key that can post events and nothing else.</p>
-      </div>
-      <div class="panel">
         <h3>Resume after a restart</h3>
-        <p class="prose">Same id, same conversation. Senders keep working.</p>
+        <p class="prose">
+          Same id, same conversation, so senders and callbacks keep working.
+          Offered only when the transcript is really still there.
+        </p>
       </div>
       <div class="panel">
         <h3>Grouped by project</h3>
-        <p class="prose">Filed under the enclosing git repo. Nothing to create.</p>
+        <p class="prose">
+          Filed under the enclosing git repo, derived from the folder. There is
+          no project to create and nothing to keep in sync.
+        </p>
+      </div>
+      <div class="panel">
+        <h3>Named by you</h3>
+        <p class="prose">
+          Call it <code>api</code> or <code>the flaky one</code>. Renaming works
+          at any status, including the errored session you are debugging.
+        </p>
+      </div>
+      <div class="panel">
+        <h3>Live work, then an archive</h3>
+        <p class="prose">
+          The list shows what is running. Finished sessions move to
+          <code>/archive</code> on their own — it is a view, not a state, so it
+          never disagrees with the list.
+        </p>
+      </div>
+      <div class="panel">
+        <h3>A cross-project dashboard</h3>
+        <p class="prose">
+          One page for what is alive everywhere, with each project as a line and
+          each session as a stop on it.
+        </p>
       </div>
       <div class="panel">
         <h3>Agent-agnostic core</h3>
-        <p class="prose">Claude Code ships working. Codex is a stub.</p>
-      </div>
-      <div class="panel">
-        <h3>Loopback by default</h3>
-        <p class="prose">Binds <code>127.0.0.1</code>. Refuses a public bind with no key.</p>
+        <p class="prose">
+          The registry and the API know nothing about any CLI. Claude Code ships
+          working; the Codex adapter is a stub that returns <code>501</code>.
+        </p>
       </div>
     </div>
   </section>
@@ -981,14 +1012,27 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
       A mistake here is remote code execution, not a data leak, so the defaults
       are closed.
     </p>
-    <div class="two">
+    <div class="grid3">
       <div class="panel">
         <h3>Closed by default</h3>
-        <p class="prose">Loopback bind, a <code>workDir</code> allowlist, and no public start without a key.</p>
+        <p class="prose">
+          Binds <code>127.0.0.1</code>, keeps a <code>workDir</code> allowlist,
+          and refuses to start on a public interface with no key.
+        </p>
+      </div>
+      <div class="panel">
+        <h3>Scoped keys</h3>
+        <p class="prose">
+          Several named keys, each revocable. A CI sender gets one that can post
+          events and cannot open a shell.
+        </p>
       </div>
       <div class="panel">
         <h3>Not a substitute for a proxy</h3>
-        <p class="prose">Publishing it? Put Cloudflare Access in front of the hostname too.</p>
+        <p class="prose">
+          Publishing it? Put an identity layer such as Cloudflare Access in
+          front of the whole hostname as well.
+        </p>
       </div>
     </div>
   </section>
