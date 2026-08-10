@@ -787,41 +787,54 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
     </p>
   </section>
 
-  <section class="wrap section" id="proof">
-    <p class="eyebrow">In the app</p>
-    <h2>An event arriving in a session.</h2>
-    <figure class="shot">
-      <img src="assets/shot-activity.png" width="1568" height="688" loading="lazy"
-           alt="The router's web UI. A rail on the left groups three running sessions under two projects. The detail pane shows a signal path reading webhook, router, channel port 61139, claude process 18924, and an activity timeline: an inbound CI failure, and the agent's reply naming the file that regressed." />
-      <figcaption class="prose">
-        A CI failure posted to a session id. The reply came from the agent
-        already open in that repo.
-      </figcaption>
-    </figure>
-  </section>
-
-  <section class="wrap section" id="why">
-    <p class="eyebrow">The problem</p>
+  <!-- SECTION 1 of 5 (task 0056). The claim the whole project rests on: the
+       target of an event is a session that is ALREADY RUNNING. Everything
+       below — the interface, the manager, the remote access — is downstream of
+       this, so it is argued first and proved with a real capture rather than
+       described again later. -->
+  <section class="wrap section" id="live">
+    <p class="eyebrow">Live sessions</p>
     <h2>A running agent has no inbox.</h2>
     <p class="lede prose">
-      Your session already knows the repo. Every integration you bolt on starts
-      one that doesn't.
+      Your session already knows the repo — it has read the files, run the
+      tests, and been corrected twice. Every integration you bolt on starts a
+      fresh one that knows none of it.
     </p>
     <div class="two">
       <div class="panel">
         <span class="panel-tag">Without a router</span>
         <h3>A new session, every time</h3>
         <p class="prose">
-          The webhook starts an agent that re-reads what yours already knew.
+          The webhook spawns an agent that re-reads what yours already knew,
+          and forgets it again when the job ends.
         </p>
       </div>
       <div class="panel">
         <span class="panel-tag">With one</span>
         <h3>The session you're already in</h3>
         <p class="prose">
-          The event is addressed by id. It arrives with the context intact.
+          The event is addressed by id and delivered in-band. It arrives with
+          the context intact, and the reply comes back out.
         </p>
       </div>
+    </div>
+
+    <figure class="shot">
+      <img src="assets/shot-activity.png" width="1568" height="688" loading="lazy"
+           alt="The router's web UI. A rail on the left groups three running sessions under two projects. The detail pane shows a signal path reading webhook, router, channel port 61139, claude process 18924, and an activity timeline: an inbound CI failure, and the agent's reply naming the file that regressed." />
+      <figcaption class="prose">
+        A real capture, not a mockup. <b>CI: build #4242 failed on main</b> was
+        posted to a session id; the reply naming the file that regressed came
+        from the agent already open in that repo — and it cites a local commit,
+        which is the part a freshly spawned agent could not have written.
+      </figcaption>
+    </figure>
+
+    <div class="note prose">
+      <strong>Delivery is refused, never queued.</strong> Post to a session
+      that has stopped and you get a <code>409</code> back rather than an event
+      that lands somewhere unexpected later. In the diagram above, the stopped
+      session is the one that never receives a packet.
     </div>
   </section>
 
