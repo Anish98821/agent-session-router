@@ -41,27 +41,46 @@ live session. `docs/index.html` carries the rule in a CSS comment: they must
 never be replaced with a mockup, because they are the only things on the page
 that demonstrate rather than assert.
 
-**The two desktop captures are stale as of the sidebar redesign** (`4e23c58`,
-"move navigation into a sidebar, and finished sessions into an archive"). Both
-show the chrome that commit replaced: a topbar carrying Search / theme /
-settings / New session, with the rail beside it under a `SESSIONS` heading and
-two filter dropdowns. The current app has no desktop topbar — brand, New
-session, search, the nav group and the rail all live in one full-height left
-sidebar.
+All three are current as of the sidebar redesign (`4e23c58`). The desktop pair
+was recaptured for it; `shot-mobile.png` already showed the post-redesign
+drawer toggle and was left alone.
 
-What they show *inside* the detail pane — the signal path, the activity
-timeline, the terminal and its on-screen key bar — is unchanged and still
-accurate, which is why they are still on the page. The alt text describes each
-image as it is, so nothing on the page is currently false. But a recapture is
-owed, and it needs a live router with real sessions in two projects:
+- `shot-activity.png` — a session's **Activity** tab mid-exchange: a routed CI
+  failure and the agent's reply.
+- `shot-terminal.png` — the same session's **Terminal** tab, on-screen key bar
+  visible, showing the same exchange as the agent saw it.
+- `shot-mobile.png` — 390px wide, at 1x. Do not upscale it; `.shot-narrow` in
+  `index.html` caps it at 330px for exactly that reason.
 
-- `shot-activity.png` — a session's **Activity** tab mid-exchange: an inbound
-  event and the agent's reply.
-- `shot-terminal.png` — the same session's **Terminal** tab, key bar visible.
-- `shot-mobile.png` — 390px wide, at 1x. **Already current** (it shows the
-  drawer toggle, which is the post-redesign mobile chrome). Do not upscale it;
-  `.shot-narrow` in `index.html` caps it at 330px for exactly this reason.
+Both desktop shots are **1568×688**. The `width`/`height` attributes in
+`index.html` must be kept in step, or the page reflows as they load.
 
-Both desktop shots are 1568×688; the `width`/`height` attributes in
-`index.html` must be updated with them if that changes, or the page will reflow
-as they load.
+## Recapturing the desktop pair
+
+They must stay real captures of a running router, so this is a procedure rather
+than a design job. What made the last one awkward, worth not rediscovering:
+
+1. Start a **throwaway** router — its own port and `--data-dir`, and
+   `--allowed-roots C:/Projects` since the default allowlist is the home
+   directory and the sessions need to live in real repos. Don't shoot the
+   operator's live instance: its sessions are whatever they happen to be
+   working on, and these images go in a public repo.
+2. Create three sessions so the rail shows grouping: two in one repo (`api`,
+   `webui`) and one in another (`annotator`). Sequentially — CLAUDE.md explains
+   why parallel cold starts make channel health timeouts compound.
+3. POST the CI-failure event and let the agent answer. **The prompt must be
+   read-only** ("do not change anything, and do not run any commands") — these
+   sessions have Edit and Bash pointed at real repositories.
+4. Drive Chrome over CDP with the viewport pinned to 1568×688 at
+   `deviceScaleFactor: 1`, so the output needs no resampling. Set
+   `localStorage['asr-theme'] = 'dark'` and reload **before** capturing; the
+   captures are dark-theme.
+5. **The tab strip is Radix, which acts on `pointerdown`.** A synthetic
+   `element.click()` is ignored, silently — the first attempt captured the
+   Overview pane three times while reporting success. Dispatch real
+   `Input.dispatchMouseEvent` press/release, and verify the switch against text
+   that ONLY the target pane renders. "EVENT" is not such a string: Overview
+   has "SEND A TEST EVENT".
+
+The port and pid are visible in the signal path and the alt text quotes them,
+so **update the alt text in `index.html`** whenever these are recaptured.

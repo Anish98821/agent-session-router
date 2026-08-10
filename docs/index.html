@@ -828,7 +828,7 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
 
     <figure class="shot">
       <img src="assets/shot-activity.png" width="1568" height="688" loading="lazy"
-           alt="The router's web UI. A rail on the left groups three running sessions under two projects. The detail pane shows a signal path reading webhook, router, channel port 61139, claude process 18924, and an activity timeline: an inbound CI failure, and the agent's reply naming the file that regressed." />
+           alt="The router's web UI. A sidebar on the left carries the brand, a New session button, navigation, and a session list grouping three running sessions under two projects. The detail pane shows a signal path reading webhook inbound, router local, channel port 53912, claude process 8896, and an activity timeline: an inbound CI failure, and the agent's reply naming the file that regressed." />
       <figcaption class="prose">
         A real capture, not a mockup. <b>CI: build #4242 failed on main</b> was
         posted to a session id; the reply naming the file that regressed came
@@ -1045,7 +1045,7 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
 
     <figure class="shot">
       <img src="assets/shot-terminal.png" width="1568" height="688" loading="lazy"
-           alt="The router's web UI with the Terminal tab open on a running session. Above the terminal, a row of on-screen keys — Mode, Esc, Ctrl-C, Tab, arrows and others. Below it, live Claude Code output showing the agent replying on the channel about a test failure." />
+           alt="The router's web UI with the Terminal tab open on a running session, reading Connected. Above the terminal, a row of on-screen keys — Shift+Tab for mode, Esc, Ctrl+C, Enter, Tab, arrows, and Ctrl and Alt combinations. Below it, live Claude Code output: the routed CI failure arriving over the channel, and the agent's reply naming the file that regressed." />
       <figcaption class="prose">
         The Terminal tab on a live session. <b>Detaching never kills it</b> —
         closing the tab or dropping the socket removes a listener and nothing
