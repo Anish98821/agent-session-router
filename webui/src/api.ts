@@ -4,9 +4,13 @@
 export type {
   AdapterEvent,
   AgentType,
+  ContentBlock,
+  EventContent,
+  ImageContentBlock,
   ReplyEvent,
   SessionRecord,
   SessionStatus,
+  TextContentBlock,
 } from '../../src/types.js';
 
 import type { AgentType, SessionRecord, SessionStatus } from '../../src/types.js';

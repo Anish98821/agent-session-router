@@ -677,8 +677,9 @@ quiet; this is the one place the design spends boldness.
   tab already exists and is disabled, so the pty view (backlog item 1) drops in
   without restructuring the pane.
 - `EventTimeline.tsx` renders content through an `EventContent` dispatcher
-  rather than assuming a string, so image content blocks (backlog item 3) are
-  one extra branch, not a rewrite.
+  rather than assuming a string. That prediction paid off: image blocks landed
+  as one extra branch and a small `ImageBlock` component, with the list itself
+  untouched. See "Content blocks" below.
 - `AppShell.tsx` owns **no data fetching** — it takes the rail and detail as
   slots. That is what lets the hosted-auth phase wrap it in an unauthenticated
   state without untangling chrome from data loading. Keep it that way.
@@ -1008,6 +1009,67 @@ in a `useEffect` on the selection, *not* inside the click handler. Calling it
 inline queries the DOM before React has applied the new class and scrolls to
 the previously selected row.
 
+### Content blocks — an event can carry an image
+
+`AdapterEvent.content` is `string | ContentBlock[]` (`src/types.ts`), and
+`src/lib/content.ts` owns the schema, the caps and the normalisers.
+
+**The string is not legacy and is not being migrated away.** Every sender
+written before this posts one, the lenient raw-body path in `routes/webhooks.ts`
+produces one, and `curl -d 'text'` is the interface the landing page leads with.
+The union is the feature; a migration to blocks-only would break the common
+case to serve the rare one.
+
+**`toContentBlocks()` is the one place the union is collapsed**, and consumers
+should use it rather than branching themselves. Two call sites each handling the
+string case is how the spellings drift, and the bug then shows up only for
+whichever sender is rarer. `contentToText()` is the other direction, for places
+that genuinely cannot show an image — it renders one as `[image: image/png]`
+rather than dropping it, because a log line reading "CI failed" when a
+screenshot was also attached describes the event inaccurately.
+
+Decisions worth not undoing:
+
+- **The block shape is MCP's (`{type,data,mimeType}`), not the Anthropic API's
+  (`{type,source:{media_type,data}}`).** The hop that carries these into a
+  session is an MCP notification from `channelServer.ts`, so matching the wire
+  format we actually speak means blocks pass through **untranslated**. Choosing
+  the API's shape would mean converting at the one hop that matters, in the one
+  file that cannot be unit-tested against a real Claude Code.
+- **`image/svg+xml` is NOT on the allowlist**, and that is a security decision
+  rather than a formatting one. An inline SVG can carry `<script>`, the webui
+  timeline rebuilds a `data:` URL from these fields, and event content arrives
+  from an external webhook sender. The four allowed types are raster only.
+- **base64 is validated strictly, not repaired.** A `data:` prefix, whitespace
+  or base64url characters are each a 400 with a message saying which — a sender
+  that gets a silent repair ships an encoding bug and finds out when an image
+  fails to decode inside the agent.
+- **The webhook route parses a bigger body than everything else** (8 MB, scoped
+  to `/webhooks` in `server.ts`), because a full-screen PNG does not fit in
+  256 kb once base64'd. That body limit — not `MAX_BLOCKS × MAX_IMAGE_BYTES` —
+  is the effective outer bound on one request.
+- **Rate limiting moved ahead of the body parsers** as part of that. It was
+  below them, which was harmless while every route parsed at most 256 kb; with
+  an 8 MB path it would let an unauthenticated caller make the process buffer
+  and parse a large body at any rate and only then be told it was over its
+  limit. The limiter reads only method, path and socket address, so it never
+  needed to run after parsing. **Don't move it back down.**
+- **`EventStore` now has a byte budget as well as a count cap.** 200 events was
+  a memory bound only while content was text; 200 × 4 MB is 800 MB in a process
+  that also holds a pty and scrollback per session. The newest event is never
+  evicted even if it alone exceeds the budget — a store that discards what it
+  was just handed is a worse failure than one briefly over budget, and the
+  per-block caps are what stop a single event being unbounded.
+
+**The open question, documented rather than hidden**: whether Claude Code's
+`notifications/claude/channel` renders a non-string `content` the way we want is
+**not verified** — it is an experimental capability with no published schema,
+and it cannot be tested without a live session. The risk is contained by
+construction: text senders still send strings and are on exactly the path they
+were before, so only the new image path can be affected. If images arrive
+mangled in the agent, that hop is the first place to look, and the fix belongs
+in `channelServer.ts` where the notification is built.
+
 ### Terminal view — built
 
 Both lines of communication into a session are now reachable from the browser:
@@ -1090,8 +1152,9 @@ Backlog, roughly in the order it's likely to get picked up:
    only as an architecture reference, **not** something we own or depend on.)
 2. "Default/current session" concept for the webhook API (currently
    requires explicit `sessionId` in the URL).
-3. Extend `AdapterEvent` (`src/types.ts`, currently `content: string` only)
-   to carry image content blocks, for the screenshot-annotation workflow.
+3. ~~Extend `AdapterEvent` to carry image content blocks~~ — **built**, see
+   "Content blocks" below. The screenshot-annotation workflow now has a route
+   into a running session.
 4. `spawn_session` MCP tool for session-triggers-session, with a cap.
 5. Remote/hosted deployment hardening (see above). The **application** side is
    now done — shared-token auth covering HTTP and the WebSocket upgrade,

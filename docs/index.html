@@ -891,7 +891,10 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
           <tr>
             <td><code>content</code></td>
             <td>yes</td>
-            <td class="prose">What the session receives. Up to 64&nbsp;KB.</td>
+            <td class="prose">
+              What the session receives — text up to 64&nbsp;KB, or an array of
+              blocks when you want to send an image alongside it.
+            </td>
           </tr>
           <tr>
             <td><code>callback_url</code></td>
@@ -912,6 +915,14 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div class="note prose">
+      <strong>Content can carry an image.</strong> Send an array of blocks
+      instead of a string — <code>{"type":"text","text":"…"}</code> and
+      <code>{"type":"image","data":"&lt;base64&gt;","mimeType":"image/png"}</code>
+      — and the screenshot lands in the session alongside the text, rather than
+      as a link the agent cannot open.
     </div>
 
     <ol class="steps">

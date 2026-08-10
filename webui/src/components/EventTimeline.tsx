@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
-import type { AdapterEvent, ReplyEvent } from '@/api';
+import type { AdapterEvent, ContentBlock, ReplyEvent } from '@/api';
 import { formatRelative, formatTime } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 
@@ -14,19 +14,67 @@ export function mergeTimeline(events: AdapterEvent[], replies: ReplyEvent[]): Ti
   ].sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
 }
 
+function TextBlock({ text }: { text: string }) {
+  return <p className="whitespace-pre-wrap break-words text-xs leading-relaxed">{text}</p>;
+}
+
+/** An image block, rebuilt into a `data:` URL for display.
+ *
+ * The src is assembled from `mimeType` and `data`, both of which the server
+ * validated (lib/content.ts): the mime type is one of four raster formats and
+ * the data is standard base64. That matters here specifically — this content
+ * arrived from an external webhook sender, and `image/svg+xml` is deliberately
+ * not on the allowlist because an inline SVG can carry script.
+ *
+ * Bounded by max-h rather than shown at natural size: a screenshot is usually
+ * far taller than a timeline row, and one event pushing the rest of the
+ * conversation off screen defeats the log. Click opens the full image. */
+function ImageBlock({ block }: { block: Extract<ContentBlock, { type: 'image' }> }) {
+  const src = `data:${block.mimeType};base64,${block.data}`;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="mt-1 block w-fit">
+      <img
+        src={src}
+        alt="Attached to this event"
+        className="max-h-64 w-auto max-w-full rounded border border-border"
+        loading="lazy"
+      />
+    </a>
+  );
+}
+
 /** Content blocks are dispatched through here rather than rendered inline as a
- * string. `AdapterEvent.content` is text-only today, but backlog item 3 extends
- * it to carry image blocks for the screenshot-annotation workflow — routing
- * through a dispatcher now means that lands as one extra branch instead of a
- * timeline rewrite. */
+ * string. This is the branch CLAUDE.md reserved: `AdapterEvent.content` is now
+ * `string | ContentBlock[]` (task 0061), and because the timeline already went
+ * through a dispatcher, carrying images cost one component rather than a
+ * rewrite of the list.
+ *
+ * The string case is NOT legacy and is not going away — see `EventContent` in
+ * src/types.ts. Every sender that posts plain text, and the lenient raw-body
+ * path, produce one. */
 function EventContent({ content }: { content: unknown }) {
-  if (typeof content === 'string') {
+  if (typeof content === 'string') return <TextBlock text={content} />;
+
+  if (Array.isArray(content)) {
     return (
-      <p className="whitespace-pre-wrap break-words text-xs leading-relaxed">{content}</p>
+      <div className="space-y-1">
+        {(content as ContentBlock[]).map((block, i) => {
+          // Blocks have no ids — they are positional parts of one event, and the
+          // list is never reordered or spliced, so the index is a stable key.
+          if (block?.type === 'text') return <TextBlock key={i} text={block.text} />;
+          if (block?.type === 'image') return <ImageBlock key={i} block={block} />;
+          return <UnknownContent key={i} content={block} />;
+        })}
+      </div>
     );
   }
-  // Unknown block shape — show it rather than swallowing it, so a contract
-  // change is visible instead of silently rendering nothing.
+
+  return <UnknownContent content={content} />;
+}
+
+/** Show it rather than swallow it, so a contract change is visible instead of
+ * silently rendering nothing. */
+function UnknownContent({ content }: { content: unknown }) {
   return (
     <pre className="overflow-x-auto text-xs leading-relaxed text-muted-foreground">
       {JSON.stringify(content, null, 2)}
