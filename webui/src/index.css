@@ -217,3 +217,37 @@
     display: none;
   }
 }
+
+/* ---------------------------------------------------- the terminal host ---
+   Sizing for the xterm host element, and the reason it is CSS rather than a
+   Tailwind arbitrary value: it needs a @supports fallback and a descendant
+   selector, neither of which a utility class can express.
+
+   `dvh`, NOT `vh`. On a phone `vh` resolves against the LARGEST viewport — the
+   one with the browser's URL bar hidden — so a 60vh box is taller than the
+   area actually on screen, and its bottom rows sit under the chrome with no way
+   to reach them. xterm sizes its own scroll viewport to the element, so it
+   believes every row is visible and offers nothing to scroll. That is the
+   "terminal will not scroll on mobile" report (task 0064) in its simplest form.
+
+   `dvh` handles the URL bar. It does NOT handle the virtual keyboard — viewport
+   units ignore it unless the viewport meta opts in — so SessionTerminal.tsx
+   additionally clamps this height against `visualViewport` while the keyboard
+   is up. The two are layers of one fix; removing either brings back a case. */
+.terminal-host {
+  height: 60vh;
+}
+@supports (height: 1dvh) {
+  .terminal-host {
+    height: 60dvh;
+  }
+}
+
+/* Vertical drags must scroll the terminal's own viewport rather than being
+   claimed as a page gesture or a text selection. Applied to xterm's viewport
+   (the element that actually scrolls) rather than our wrapper, which does not. */
+.terminal-host .xterm-viewport {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}

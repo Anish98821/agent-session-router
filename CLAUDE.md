@@ -1131,6 +1131,44 @@ pressing one doesn't blur the terminal (which on a phone dismisses the
 keyboard), and focus is returned to the terminal after the write. The strip
 scrolls inside its own container to hold the 320px floor.
 
+**Why the terminal would not scroll on a phone (task 0064).** Reported as
+intermittent with unknown repro. It was three separate causes wearing one
+symptom, and each alone reproduces it — fixing one and stopping would have
+looked like a partial fix of a flaky bug:
+
+1. **`fit()` was gated on the WebSocket.** `sendResize` opened with
+   `if (ws.readyState !== OPEN) return;` *before* calling `fit.fit()`, so every
+   resize arriving while the socket was still connecting — fonts finishing, the
+   tab laying out, a rotation during connect — was **dropped rather than merely
+   not reported**. The terminal kept the row count it measured in its first
+   frame. Measure always; report only when open. That split is the fix, and
+   `sessionTerminal.test.tsx` was verified to fail against the old ordering.
+2. **`60vh` is the wrong unit on a phone.** `vh` resolves against the *largest*
+   viewport — URL bar hidden — so the box was taller than the screen and its
+   bottom rows sat under the browser chrome. Now `60dvh`, with a `@supports`
+   fallback, in `index.css` rather than a Tailwind arbitrary value because it
+   needs that fallback and a descendant selector.
+3. **Viewport units ignore the virtual keyboard.** With the keyboard up the
+   element does not change size, so *nothing* re-measures — not xterm, not the
+   ResizeObserver — and the lower half of the terminal is simply behind the
+   keyboard. `visualViewport` is the only thing that reports this, so the
+   component listens to it and clamps the host's height (and `min-height`, or
+   the `min-h-64` utility silently wins) to what is visible.
+
+**The common thread, and the thing to keep**: in every one of them xterm sized
+its scroll viewport to an element that was bigger than the visible area, so it
+believed every row was on screen and offered nothing to scroll. If this is ever
+reported again, check that relationship first rather than looking for a touch
+handler.
+
+Two smaller points that came out of it: the initial measurement goes through the
+same `fitNow()` wrapper as every other one, because a bare `fit.fit()` right
+after `term.open()` throws on a not-yet-laid-out host and took the component
+down with it; and the height arithmetic lives in `lib/terminalViewport.ts` as a
+pure function so it can be tested without xterm, a socket or a real layout —
+`clampedTerminalHeight` returns `null` on desktop, which is what keeps the fix
+invisible everywhere the bug isn't.
+
 **Client:** `webui/src/components/SessionTerminal.tsx`, xterm 6 + fit addon,
 **lazy-loaded** via `React.lazy` — it's ~340 kB, more than the rest of the app
 combined, for a tab most sessions never open. It mounts only while its tab is
