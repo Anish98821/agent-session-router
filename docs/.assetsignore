@@ -1,0 +1,2 @@
+# keep the source markdown out of the deployed site
+*.md
