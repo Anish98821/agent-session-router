@@ -8,3 +8,7 @@ dist/
 *.log
 # Local task-tracking scratch space, not part of the shipped project
 .taskdir/
+
+# promo working files and wrangler cache stay local
+/promo/
+.wrangler/
