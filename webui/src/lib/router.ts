@@ -19,14 +19,29 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-/** Where each top-level view lives. The sessions view cannot be `/sessions`:
- * that path is the REST API, and a refresh there would return JSON. */
+/** Where each top-level view lives. */
 export const ROUTES = {
   dashboard: '/',
-  sessions: '/session',
   archive: '/archive',
   settings: '/settings',
 } as const;
+
+/** A session's own address. Singular on purpose: `/sessions` is the REST API,
+ * and a refresh there would return JSON. */
+export function sessionPath(id: string): string {
+  return `/session/${encodeURIComponent(id)}`;
+}
+
+/** The session id a path names, or null. */
+export function sessionIdFrom(pathname: string): string | null {
+  const m = /^\/session\/([^/]+)\/?$/.exec(pathname);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
 
 export function navigate(to: string, options: { replace?: boolean } = {}): void {
   if (to === window.location.pathname) return;

@@ -1,7 +1,6 @@
 import {
   Archive,
   LayoutGrid,
-  Layers,
   LogOut,
   Menu,
   Moon,
@@ -17,11 +16,9 @@ import { ROUTES, useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-/** Sidebar nav. Dashboard and Settings live in the header as icons. */
-const NAV = [
-  { to: ROUTES.sessions, label: 'Sessions', icon: Layers },
-  { to: ROUTES.archive, label: 'Archive', icon: Archive },
-] as const;
+/** Sidebar nav. Dashboard and Settings live in the header as icons; the
+ * session list below the nav is the sessions view. */
+const NAV = [{ to: ROUTES.archive, label: 'Archive', icon: Archive }] as const;
 
 const HEADER_NAV = [
   { to: ROUTES.dashboard, label: 'Dashboard', icon: LayoutGrid },

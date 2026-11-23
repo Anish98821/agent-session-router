@@ -11,9 +11,8 @@ import { ALL_PROJECTS, type SelectedProject } from '@/components/ProjectSwitcher
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
 import { SettingsPage } from '@/components/SettingsPage';
-import { EmptyState } from '@/components/EmptyState';
 import { projectRootOf } from '@/lib/grouping';
-import { ROUTES, navigate, useRoute } from '@/lib/router';
+import { ROUTES, navigate, sessionIdFrom, sessionPath, useRoute } from '@/lib/router';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
 import { usePoll } from '@/usePoll';
@@ -52,7 +51,6 @@ function useSelectedProject() {
 
 export function App() {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ agentType: '', status: '' });
@@ -68,14 +66,16 @@ export function App() {
   const [selectedProject, setSelectedProject] = useSelectedProject();
   const route = useRoute();
   const onSettings = route === ROUTES.settings;
-  // The dashboard is the landing view. `/dashboard` was its address before
-  // that, so old bookmarks are redirected rather than broken.
-  const onDashboard = route === ROUTES.dashboard || route === '/dashboard';
   const onArchive = route === ROUTES.archive;
+  // The open session lives in the URL, so refresh, Back and links all work.
+  const selectedId = sessionIdFrom(route);
+  const onDashboard = !onSettings && !onArchive && !selectedId;
 
+  // Anything else (old `/dashboard` bookmarks, a bare `/session`, typos) lands
+  // on the dashboard with the address corrected.
   useEffect(() => {
-    if (route === '/dashboard') navigate(ROUTES.dashboard, { replace: true });
-  }, [route]);
+    if (onDashboard && route !== ROUTES.dashboard) navigate(ROUTES.dashboard, { replace: true });
+  }, [onDashboard, route]);
 
   // Fetched once: whether the router has a token configured at all, which
   // decides if a "Sign out" control would do anything. Settings pushes an
@@ -120,9 +120,8 @@ export function App() {
   // appears to do nothing.
   const selectSession = useCallback(
     (id: string) => {
-      setSelectedId(id);
       setRailOpen(false);
-      navigate(ROUTES.sessions);
+      navigate(sessionPath(id));
       // A jump must never land on a row the rail is not showing. Selecting a
       // session from the dashboard or the palette can name one in a different
       // project than the rail is scoped to, which would leave the detail pane
@@ -139,25 +138,22 @@ export function App() {
   const newSessionAnywhere = useCallback(() => {
     setNewSessionDir(undefined);
     setNewSessionOpen(true);
-    navigate(ROUTES.sessions);
   }, []);
 
   const newSessionIn = useCallback((projectRoot: string) => {
     setNewSessionDir(projectRoot);
     setNewSessionOpen(true);
-    navigate(ROUTES.sessions);
     // On a phone the rail is an overlay drawer; leaving it up would cover the
     // dialog that just opened.
     setRailOpen(false);
   }, []);
 
-  // Scoping the rail is a navigation act: from the dashboard or the palette it
-  // means "show me this project", which is useless if you are left looking at
-  // a different page.
+  // "Show me this project": scope the rail, and on a phone open it, since
+  // there the rail is a drawer and the change would otherwise be invisible.
   const selectProject = useCallback(
     (root: SelectedProject) => {
       setSelectedProject(root);
-      navigate(ROUTES.sessions);
+      setRailOpen(true);
     },
     [setSelectedProject],
   );
@@ -200,15 +196,6 @@ export function App() {
             onSelectSession={selectSession}
             onSelectProject={selectProject}
           />
-        ) : onDashboard ? (
-          <DashboardPage
-            sessions={sessions}
-            loading={loading}
-            error={listError}
-            onSelectSession={selectSession}
-            onSelectProject={selectProject}
-            onNewSessionIn={newSessionIn}
-          />
         ) : selectedId ? (
           // Keyed by session id so switching sessions remounts the pane,
           // discarding the previous session's composer state rather than
@@ -217,15 +204,18 @@ export function App() {
             key={selectedId}
             sessionId={selectedId}
             onDeleted={() => {
-              setSelectedId(null);
+              navigate(ROUTES.dashboard, { replace: true });
               refresh();
             }}
           />
         ) : (
-          <EmptyState
-            hasSessions={sessions.length > 0}
-            onNewSession={newSessionAnywhere}
-            onOpenPalette={() => setPaletteOpen(true)}
+          <DashboardPage
+            sessions={sessions}
+            loading={loading}
+            error={listError}
+            onSelectSession={selectSession}
+            onSelectProject={selectProject}
+            onNewSessionIn={newSessionIn}
           />
         )}
       </AppShell>
@@ -236,7 +226,7 @@ export function App() {
         onClose={() => setNewSessionOpen(false)}
         onCreated={(record) => {
           setNewSessionOpen(false);
-          setSelectedId(record.id);
+          navigate(sessionPath(record.id));
           refresh();
         }}
       />

@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { Check, Copy, Pencil, RotateCcw, Send, Terminal, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, RotateCcw, SearchX, Send, Terminal, Trash2 } from "lucide-react";
+import { Empty } from "@/components/Empty";
+import { ROUTES, useLinkProps } from "@/lib/router";
 import { toast } from "sonner";
 import {
   deleteSession as apiDeleteSession,
@@ -81,6 +83,7 @@ export function SessionDetail({
   const [record, setRecord] = useState<SessionRecord | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const dashboardLink = useLinkProps(ROUTES.dashboard);
 
   // Composer state lives in React, not the DOM. That is the entire reason the
   // legacy focus/IME workaround is gone: a poll tick re-renders with new data
@@ -132,11 +135,16 @@ export function SessionDetail({
   }, [copied]);
 
   if (loadError) {
+    // Sessions have addresses now, so a stale link is the usual way here.
+    const missing = /not found|no session|unknown session|HTTP 404/i.test(loadError);
     return (
-      <div className="p-6">
-        <p className="font-sans text-sm text-signal-error">
-          Couldn&rsquo;t load this session. {loadError}
-        </p>
+      <div className="flex h-full items-center justify-center">
+        <Empty icon={SearchX} title={missing ? 'Session not found' : 'Couldn’t load this session'}>
+          {!missing && <p className="text-xs text-muted-foreground">{loadError}</p>}
+          <Button asChild variant="outline" size="sm" className="mt-1 h-8">
+            <a {...dashboardLink}>Back to dashboard</a>
+          </Button>
+        </Empty>
       </div>
     );
   }
