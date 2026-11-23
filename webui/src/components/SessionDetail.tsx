@@ -15,7 +15,6 @@ import {
   mergeTimeline,
   type TimelineItem,
 } from "@/components/EventTimeline";
-import { SignalPath } from "@/components/SignalPath";
 import { StatusDot } from "@/components/StatusDot";
 import {
   AlertDialog,
@@ -47,6 +46,14 @@ const SessionTerminal = lazy(() =>
 function pidOf(record: SessionRecord): number | undefined {
   const info = record.adapterInfo as { pid?: number };
   return info && typeof info.pid === "number" ? info.pid : undefined;
+}
+
+/** The port the session's MCP channel subprocess bound. Absent means the
+ * channel never came up — the most common way a session exists but can't
+ * receive events — so Details says so in words rather than omitting the row. */
+function channelPortOf(record: SessionRecord): number | undefined {
+  const info = record.adapterInfo as { channelPort?: number };
+  return info && typeof info.channelPort === "number" ? info.channelPort : undefined;
 }
 
 function MetaRow({
@@ -346,8 +353,6 @@ export function SessionDetail({
         </div>
       </header>
 
-      <SignalPath record={record} onCopyEndpoint={copyEndpoint} />
-
       {record.status === "starting" && (
         <p className="mt-3 rounded-md border border-border bg-card px-3 py-2 font-sans text-xs text-muted-foreground">
           Starting the agent. This usually takes a few seconds — the status will
@@ -470,7 +475,20 @@ export function SessionDetail({
               </MetaRow>
               <MetaRow label="Agent">{record.agentType}</MetaRow>
               <MetaRow label="Status">{record.status}</MetaRow>
-              {pid !== undefined && <MetaRow label="PID"><code className="text-xs">{pid}</code></MetaRow>}
+              <MetaRow label="PID">
+                {pid !== undefined ? (
+                  <code className="text-xs">{pid}</code>
+                ) : (
+                  <span className="text-muted-foreground">no process</span>
+                )}
+              </MetaRow>
+              <MetaRow label="Channel port">
+                {channelPortOf(record) !== undefined ? (
+                  <code className="text-xs">{channelPortOf(record)}</code>
+                ) : (
+                  <span className="text-muted-foreground">not bound</span>
+                )}
+              </MetaRow>
               {/* Readable local time, with the exact ISO value one hover away —
                   a raw timestamp is precise but nobody parses it at a glance. */}
               <MetaRow label="Created">

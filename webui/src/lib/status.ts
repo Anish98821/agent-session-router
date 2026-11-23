@@ -3,7 +3,7 @@ import type { SessionStatus } from '@/api';
 /** Status is the one thing this interface spends color on, so its presentation
  * lives in exactly one place. `label` is not optional decoration — the design
  * puts all of its color into status, which makes a text label the difference
- * between "readable" and "unreadable to anyone who can't separate teal from
+ * between "readable" and "unreadable to anyone who can't separate green from
  * amber". Never render the dot without it (or an aria-label).
  *
  * `border` tints the WHOLE outline; `edge` tints only the left one. They are

@@ -138,19 +138,19 @@ describe('SessionDetail webhook composer', () => {
   });
 });
 
-/** The signature element. Every hop is derived from the record, so these tests
- * are really about the diagnostic promise: a dim hop tells you where the
- * session broke. */
-describe('SessionDetail signal path', () => {
-  it('lights the channel and agent hops from the record', async () => {
+/** Details is where the process wiring is visible now that the signal-path
+ * strip is gone, so it carries the same diagnostic promise: a session whose
+ * channel never bound says so in words. */
+describe('SessionDetail details', () => {
+  it('shows the channel port and agent pid from the record', async () => {
     render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
 
-    const strip = await screen.findByLabelText('Signal path');
-    expect(strip.textContent).toContain(':5001');
-    expect(strip.textContent).toContain('#4242');
+    const details = (await screen.findByText('Details')).closest('section')!;
+    expect(details.textContent).toContain('5001');
+    expect(details.textContent).toContain('4242');
   });
 
-  it('dims the channel hop when the MCP subprocess never bound a port', async () => {
+  it('says "not bound" when the MCP subprocess never bound a port', async () => {
     // The single most-documented failure mode in this codebase: the channel
     // never binds, so the session is useless even though a record exists.
     vi.stubGlobal(
@@ -159,11 +159,15 @@ describe('SessionDetail signal path', () => {
     );
     render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
 
-    const strip = await screen.findByLabelText('Signal path');
-    expect(strip.textContent).toContain('not bound');
-    expect(strip.textContent).toContain('no process');
-    // Stated in words, not conveyed by opacity alone.
-    expect(strip.textContent).not.toContain(':5001');
+    const details = (await screen.findByText('Details')).closest('section')!;
+    expect(details.textContent).toContain('not bound');
+    expect(details.textContent).toContain('no process');
+  });
+
+  it('no longer renders the signal-path strip', async () => {
+    render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
+    await screen.findByText('Details');
+    expect(screen.queryByLabelText('Signal path')).toBeNull();
   });
 });
 

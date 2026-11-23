@@ -59,7 +59,8 @@
      SessionStatus. Light-mode values are darkened deliberately: the dark
      teal/amber fail contrast on white, which matters more here than usual
      because status is carried by color. */
-  --signal-running: #0d9488;
+  /* Green, not teal: teal sat too close to the brand cyan primary. */
+  --signal-running: #16a34a;
   --signal-starting: #b45309;
   --signal-error: #e11d48;
   --signal-stopped: #64748b;
@@ -97,7 +98,7 @@
   --input: #212936;
   --ring: #06b5e1;
 
-  --signal-running: #5eead4;
+  --signal-running: #4ade80;
   --signal-starting: #f5b944;
   --signal-error: #fb7185;
   --signal-stopped: #5a6675;

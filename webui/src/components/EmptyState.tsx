@@ -31,7 +31,7 @@ export function EmptyState({
           <>
             <h1 className="mt-5 text-base font-medium tracking-tight">No session selected</h1>
             <p className="mt-1.5 font-sans text-sm leading-relaxed text-muted-foreground">
-              Pick one from the sidebar to see its endpoint, activity and signal path.
+              Pick one from the sidebar to see its endpoint, activity and terminal.
             </p>
             <div className="mt-5 flex items-center justify-center gap-2">
               <Button variant="outline" size="sm" className="h-8 gap-2" onClick={onOpenPalette}>

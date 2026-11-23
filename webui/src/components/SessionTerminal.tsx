@@ -25,7 +25,7 @@ function themeFromTokens(): Record<string, string> {
     selectionBackground: v('--accent', '#1f2630'),
     // Status colours double as the ANSI palette's accents, keeping the
     // terminal inside the same colour language as the rest of the UI.
-    green: v('--signal-running', '#5eead4'),
+    green: v('--signal-running', '#4ade80'),
     yellow: v('--signal-starting', '#f5b944'),
     red: v('--signal-error', '#fb7185'),
     brightBlack: v('--muted-foreground', '#8b94a5'),

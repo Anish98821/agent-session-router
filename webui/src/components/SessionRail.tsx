@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, ChevronRight, Plus } from 'lucide-react';
 import type { SessionRecord } from '@/api';
+import { AgentIcon } from '@/components/AgentIcon';
 import { StatusDot } from '@/components/StatusDot';
 import { ALL_PROJECTS, ProjectSwitcher, type SelectedProject } from '@/components/ProjectSwitcher';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -197,9 +198,7 @@ export function SessionRail({
             <span className="min-w-0 flex-1 truncate text-sm font-medium" title={session.workDir}>
               {sessionLabel(session)}
             </span>
-            <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
-              {session.agentType}
-            </span>
+            <AgentIcon agentType={session.agentType} />
           </div>
           {/* The dot carries its own visible label here rather than the sr-only
               one, so status is announced once and read in words as well as

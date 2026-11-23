@@ -18,6 +18,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Changed
 
+- **The signal-path strip is gone.** Two of its four stops were fixed text; the channel port and agent PID now sit in Details, which says "not bound" / "no process" when they're missing.
+- **Claude's mark in the sidebar** in place of the "CLAUDE" text label.
+- **Running is green** (was teal, which sat too close to the brand cyan).
 - **The dashboard is the landing view**, first in the sidebar, at `/`. The sessions view moves to `/session` (`/sessions` is the REST API); the old `/dashboard` address redirects.
 - **Light theme by default**, with the mark's brand cyan (#06b5e1) as the primary action color in both themes. A theme is only remembered once you toggle it.
 - **Navigation lives in one sidebar.** The desktop topbar is gone; brand, nav, sessions and account controls share the left column.
