@@ -119,7 +119,7 @@ export function SettingsPage({
     <Page>
       <PageHeader title="Settings" />
 
-      <div className="divide-y divide-border">
+      <div className="@container divide-y divide-border">
         <Section title="API keys">
           {envManaged ? (
             <Card>
@@ -311,11 +311,13 @@ export function SettingsPage({
   );
 }
 
-/** Side heading on the left, content on the right; stacked on a phone. */
+/** Side heading on the left, content on the right. Keyed to the content
+ * width (a container query), not the window, so a snapped window still gets
+ * the side column; only a genuinely narrow pane stacks. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-4 py-8 first:pt-2 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10">
-      <h2 className="text-sm font-semibold md:pt-2.5">{title}</h2>
+    <section className="grid gap-3 py-8 first:pt-2 @xl:grid-cols-[10rem_minmax(0,1fr)] @xl:gap-8">
+      <h2 className="text-sm font-semibold @xl:pt-2.5">{title}</h2>
       <div className="min-w-0">{children}</div>
     </section>
   );
