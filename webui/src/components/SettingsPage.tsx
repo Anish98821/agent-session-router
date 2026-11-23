@@ -36,8 +36,8 @@ import { formatRelative } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 
 /**
- * `/settings`: API keys and the web UI PIN, each a section with its heading in
- * a side column. Creating a key and setting the PIN happen in dialogs.
+ * `/settings`: API keys and the web UI PIN, each a section with its heading on
+ * top. Creating a key and setting the PIN happen in dialogs.
  *
  * A created key's plaintext exists in this component and nowhere else: the
  * server keeps only a hash and returns the secret exactly once. The create
@@ -119,7 +119,7 @@ export function SettingsPage({
     <Page>
       <PageHeader title="Settings" />
 
-      <div className="@container divide-y divide-border">
+      <div className="divide-y divide-border">
         <Section title="API keys">
           {envManaged ? (
             <Card>
@@ -311,14 +311,12 @@ export function SettingsPage({
   );
 }
 
-/** Side heading on the left, content on the right. Keyed to the content
- * width (a container query), not the window, so a snapped window still gets
- * the side column; only a genuinely narrow pane stacks. */
+/** A section: heading on top, content below. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-3 py-8 first:pt-2 @xl:grid-cols-[10rem_minmax(0,1fr)] @xl:gap-8">
-      <h2 className="text-sm font-semibold @xl:pt-2.5">{title}</h2>
-      <div className="min-w-0">{children}</div>
+    <section className="space-y-3 py-8 first:pt-2">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {children}
     </section>
   );
 }
