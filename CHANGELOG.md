@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## Unreleased
 
+## 0.2.0 — 2026-11-23
+
 ### Added
 
 - **Session names.** Give a session a name when you create it, or rename it later from its header. The rail, the command palette and the browser tab all use it.
