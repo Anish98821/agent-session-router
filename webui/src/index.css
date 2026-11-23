@@ -3,13 +3,15 @@
    variable builds ship every subset in one file), and only the weights the
    design actually uses.
 
-   Geist, not IBM Plex. Plex Mono as the interface's default voice read as a
-   terminal, not a product — muddy at 12–14px, and every label, button and
-   heading in a monospace face. Sans is now the default; mono is reserved for
-   values that are code: ids, paths, ports, endpoints, the terminal. */
-@import '@fontsource/geist-sans/latin-400.css';
-@import '@fontsource/geist-sans/latin-500.css';
-@import '@fontsource/geist-sans/latin-600.css';
+   Sora + Geist Mono, chosen from a live comparison of ~45 faces. The old
+   default, IBM Plex Mono for everything, read as a terminal rather than a
+   product. Sans is the default voice; mono is reserved for values that are
+   code: ids, paths, ports, endpoints, the terminal. */
+@import '@fontsource/sora/latin-400.css';
+@import '@fontsource/sora/latin-500.css';
+@import '@fontsource/sora/latin-600.css';
+/* The wordmark's own face, as on the site's lockup. One weight, wordmark only. */
+@import '@fontsource/grenze/latin-500.css';
 @import '@fontsource/geist-mono/latin-400.css';
 @import '@fontsource/geist-mono/latin-500.css';
 
@@ -61,10 +63,9 @@
 
   --radius: 0.375rem;
 
-  /* Plain :root variables, not @theme values: `@theme inline` bakes its value
-     into every utility, so a font set there cannot be changed at runtime.
-     The font demo switcher overwrites these two on <html>. */
-  --app-font-sans: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Plain :root variables rather than @theme values, so non-CSS consumers
+     (xterm) can read the same token the stylesheet uses. */
+  --app-font-sans: 'Sora', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --app-font-mono: 'Geist Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 

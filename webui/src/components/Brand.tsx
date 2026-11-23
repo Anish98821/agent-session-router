@@ -37,15 +37,28 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-/** Mark plus wordmark. The name is live text, never the banner image — it stays
- * crisp at any zoom and is selectable. `min-w-0` + `truncate` are load-bearing
- * on a phone: without them the name wraps onto three lines and blows out the
- * fixed-height header it sits in. */
+/** The product name, set the way the supplied lockup and the site set it:
+ * Grenze 500, words spaced rather than hyphenated. Grenze is narrow with a
+ * small x-height, so it runs a few px larger than the UI text around it.
+ * Live text, never the banner image — crisp at any zoom, and selectable. */
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn('truncate text-[19px] leading-none font-medium', className)}
+      style={{ fontFamily: "'Grenze', ui-serif, Georgia, serif" }}
+    >
+      agent session router
+    </span>
+  );
+}
+
+/** Mark plus wordmark. `min-w-0` + `truncate` are load-bearing on a phone:
+ * without them the name wraps and blows out the fixed-height header. */
 export function Brand({ className, markClassName }: { className?: string; markClassName?: string }) {
   return (
     <span className={cn('flex min-w-0 items-center gap-2', className)}>
       <BrandMark className={cn('size-5', markClassName)} />
-      <span className="truncate text-sm font-medium tracking-tight">agent-session-router</span>
+      <Wordmark />
     </span>
   );
 }

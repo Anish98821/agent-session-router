@@ -11,8 +11,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Brand, BrandMark } from '@/components/Brand';
-import { FontSwitcher } from '@/components/FontSwitcher';
+import { Brand, BrandMark, Wordmark } from '@/components/Brand';
 import { logout } from '@/api';
 import { useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
@@ -66,8 +65,6 @@ export function AppShell({
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* FONT DEMO — temporary, see fontDemo.ts. */}
-      <FontSwitcher />
       {/* Phone-only. On desktop every one of these controls lives in the
           sidebar, which is always on screen. */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 md:hidden">
@@ -106,10 +103,8 @@ export function AppShell({
               topbar above already carries it, so showing it twice in the open
               drawer would be noise. */}
           <div className="hidden h-12 shrink-0 items-center gap-2 border-b border-border px-3 md:flex">
-            <BrandMark className="size-5" />
-            <span className="truncate text-sm font-medium tracking-tight">
-              agent-session-router
-            </span>
+            <BrandMark className="size-6" />
+            <Wordmark />
           </div>
 
           <div className="hidden shrink-0 gap-1.5 p-2 md:flex">

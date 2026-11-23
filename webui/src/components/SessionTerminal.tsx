@@ -1,4 +1,3 @@
-import { currentMonoStack } from '@/fontDemo';
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -68,7 +67,11 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
-      fontFamily: currentMonoStack(),
+      // xterm takes a literal family string, not CSS, so read the token the
+      // rest of the UI uses rather than repeating the font name here.
+      fontFamily:
+        getComputedStyle(document.documentElement).getPropertyValue('--app-font-mono').trim() ||
+        "'Geist Mono', ui-monospace, Consolas, monospace",
       fontSize: 12,
       theme: themeFromTokens(),
       scrollback: 5000,
@@ -80,12 +83,6 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     termRef.current = term;
     fitRef.current = fit;
 
-    // FONT DEMO — follow the switcher live instead of only at open.
-    const onFonts = () => {
-      term.options.fontFamily = currentMonoStack();
-      fit.fit();
-    };
-    window.addEventListener('asr:fonts-changed', onFonts);
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(
@@ -136,7 +133,6 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     observer.observe(host);
 
     return () => {
-      window.removeEventListener('asr:fonts-changed', onFonts);
       observer.disconnect();
       inputDisposable.dispose();
       // Closing the socket detaches server-side; it does NOT stop the agent.
