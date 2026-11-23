@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config';
 const webuiSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'webui/src');
 
 export default defineConfig({
+  // Mirrors vite.config.ts, so components that print the version render in tests.
+  define: { __APP_VERSION__: JSON.stringify('0.0.0-test') },
   // The webui component tests import through the same `@/` alias the app uses,
   // so it has to be declared here too — vitest does not read vite.config.ts's
   // resolve settings when it has its own config file.

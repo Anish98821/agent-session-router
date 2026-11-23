@@ -122,10 +122,11 @@ describe('SettingsPage', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('offers a real link back to the sessions view', async () => {
-    // An anchor, not a button: middle-click and ctrl-click must keep working.
+  it('is titled like every other sidebar destination, with no back link', async () => {
+    // Settings sits in the always-visible sidebar, so a "back to sessions"
+    // link would be a second way to do what the nav already does.
     render(<Host />);
-    const back = await screen.findByRole('link', { name: /sessions/i });
-    expect(back.getAttribute('href')).toBe('/');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /sessions/i })).toBeNull();
   });
 });

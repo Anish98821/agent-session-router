@@ -31,7 +31,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { basename, formatAbsolute, samePath } from "@/lib/paths";
+import { basename, formatAbsolute, samePath, truncateMiddle } from "@/lib/paths";
+import { useDocumentTitle } from "@/components/Page";
 import { usePoll } from "@/usePoll";
 
 const POLL_MS = 3000;
@@ -107,6 +108,10 @@ export function SessionDetail({
       (err: Error) => setLoadError(err.message),
     );
   }, [sessionId]);
+
+  // Before the early returns below, as hooks must be. Names the tab after the
+  // session, so several open sessions are tellable apart in the tab strip.
+  useDocumentTitle(record ? record.name || basename(record.workDir) : undefined);
 
   useEffect(() => {
     load();
@@ -233,7 +238,7 @@ export function SessionDetail({
   }
 
   return (
-    <div className="mx-auto max-w-4xl p-4 sm:p-6">
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
       <header className="mb-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -299,8 +304,15 @@ export function SessionDetail({
                 </Button>
               </div>
             )}
-            <p className="mt-0.5 break-all text-xs text-muted-foreground">
-              {record.workDir}
+            {/* One line, never wrapped mid-segment: a deep Windows path used
+                to break across two lines at an arbitrary character. The end
+                of a path is the part that identifies it, so the start is what
+                gets elided; the full value is on hover. */}
+            <p
+              className="mt-0.5 truncate text-xs text-muted-foreground"
+              title={record.workDir}
+            >
+              {truncateMiddle(record.workDir, 72)}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-3">

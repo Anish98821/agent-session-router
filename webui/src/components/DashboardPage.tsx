@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { SessionRecord, SessionStatus } from '@/api';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
+import { Page, PageHeader } from '@/components/Page';
 import { Skeleton } from '@/components/ui/skeleton';
 import { groupByProject, isActive, sessionLabel, statusTotals } from '@/lib/grouping';
 import { formatRelative, truncateMiddle } from '@/lib/paths';
@@ -59,14 +60,11 @@ export function DashboardPage({
     .filter((group) => group.shown.length > 0);
 
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-6">
-      <header className="mb-6">
-        <h1 className="label-eyebrow">Dashboard</h1>
-        <p className="mt-1 font-sans text-sm leading-relaxed text-muted-foreground">
-          Every session this router is holding, grouped by project. Each line is a project; each
-          station is a session.
-        </p>
-      </header>
+    <Page width="wide">
+      <PageHeader
+        title="Dashboard"
+        description="Every session this router is holding, grouped by project. Each line is a project; each station is a session."
+      />
 
       {error && (
         <p className="mb-6 font-sans text-sm text-signal-error">
@@ -233,7 +231,7 @@ export function DashboardPage({
           )}
         </>
       )}
-    </div>
+    </Page>
   );
 }
 

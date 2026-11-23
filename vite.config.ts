@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -23,8 +24,15 @@ const apiRoutes = ['/sessions', '/webhooks', '/fs', '/health', '/internal', '/au
 
 const webuiSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'webui/src');
 
+// Baked in at build time so the sidebar can say which release is running —
+// the first thing anyone asks when a bug report comes in.
+const { version } = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
 export default defineConfig({
   root: 'webui',
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [react(), tailwindcss()],
   // Must stay in sync with `paths` in webui/tsconfig.json — Vite resolves the
   // alias at build time, TypeScript only for typechecking, and they fail in

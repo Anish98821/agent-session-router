@@ -3,6 +3,7 @@ import { Archive as ArchiveIcon, Search } from 'lucide-react';
 import type { SessionRecord } from '@/api';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
+import { Page, PageHeader } from '@/components/Page';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { groupByProject, partitionByActivity, sessionLabel } from '@/lib/grouping';
@@ -59,14 +60,11 @@ export function ArchivePage({
   const groups = groupByProject(matches);
 
   return (
-    <div className="mx-auto max-w-4xl p-4 sm:p-6">
-      <header className="mb-5">
-        <h1 className="label-eyebrow">Archive</h1>
-        <p className="mt-1 font-sans text-sm leading-relaxed text-muted-foreground">
-          Sessions that are stopped or errored. Nothing is filed here by hand — a session appears
-          the moment it stops running, and leaves again if you resume it.
-        </p>
-      </header>
+    <Page>
+      <PageHeader
+        title="Archive"
+        description="Sessions that are stopped or errored. Nothing is filed here by hand — a session appears the moment it stops running, and leaves again if you resume it."
+      />
 
       {error && (
         <p className="mb-6 font-sans text-sm text-signal-error">
@@ -186,6 +184,6 @@ export function ArchivePage({
           </p>
         </>
       )}
-    </div>
+    </Page>
   );
 }

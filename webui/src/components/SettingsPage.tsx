@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Copy, KeyRound, Loader2, Trash2 } from 'lucide-react';
+import { Check, Copy, KeyRound, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { authStatus, clearPin, clearToken, createKey, listKeys, revokeKey, setPin } from '@/api';
 import type { ApiKey, AuthStatus, KeyScope } from '@/api';
@@ -13,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Page, PageHeader } from '@/components/Page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -24,7 +25,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { formatRelative } from '@/lib/paths';
-import { useLinkProps } from '@/lib/router';
 
 /**
  * API key management, at `/settings`.
@@ -63,7 +63,6 @@ export function SettingsPage({
   const [confirmClear, setConfirmClear] = useState(false);
   const [pinValue, setPinValue] = useState('');
   const [confirmClearPin, setConfirmClearPin] = useState(false);
-  const backLink = useLinkProps('/');
 
   /**
    * Held in a ref so `refresh` has a STABLE identity.
@@ -202,22 +201,13 @@ export function SettingsPage({
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-      {/* A real anchor, so middle-click and ctrl-click still open a tab. */}
-      <a
-        {...backLink}
-        className="mb-6 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-3.5" />
-        Sessions
-      </a>
-
-      <header className="mb-6">
-        <h1 className="text-lg font-medium tracking-tight">Access keys</h1>
-        <p className="mt-1 font-sans text-sm leading-relaxed text-muted-foreground">
-          Every request, the web UI and the terminal socket must present one of these.
-        </p>
-      </header>
+    <Page>
+      {/* No back link: Settings is a sidebar destination like any other, and
+          the sidebar is always on screen. */}
+      <PageHeader
+        title="Settings"
+        description="Access keys and the web UI PIN. Every request, the web UI and the terminal socket must present a key."
+      />
 
       {envManaged ? (
         <p className="font-sans text-sm leading-relaxed text-muted-foreground">
@@ -502,6 +492,6 @@ export function SettingsPage({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   );
 }

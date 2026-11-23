@@ -161,6 +161,15 @@ export function AppShell({
               {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
               <span className="text-xs">{theme === 'dark' ? 'Light' : 'Dark'} theme</span>
             </Button>
+            <a
+              href={`https://github.com/Anish98821/agent-session-router/releases/tag/v${__APP_VERSION__}`}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded px-1.5 py-1 text-[11px] text-muted-foreground/70 hover:text-foreground"
+              title="Release notes for this version"
+            >
+              v{__APP_VERSION__}
+            </a>
             {/* Only rendered when the router actually has a key configured —
                 otherwise it would be a control that appears to do something and
                 cannot. */}

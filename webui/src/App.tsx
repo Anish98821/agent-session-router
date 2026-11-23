@@ -11,6 +11,7 @@ import { ALL_PROJECTS, type SelectedProject } from '@/components/ProjectSwitcher
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
 import { SettingsPage } from '@/components/SettingsPage';
+import { EmptyState } from '@/components/EmptyState';
 import { projectRootOf } from '@/lib/grouping';
 import { navigate, useRoute } from '@/lib/router';
 import { Toaster } from '@/components/ui/sonner';
@@ -215,15 +216,11 @@ export function App() {
             }}
           />
         ) : (
-          <div className="flex h-full items-center justify-center p-8">
-            <div className="max-w-sm text-center">
-              <p className="font-sans text-sm leading-relaxed text-muted-foreground">
-                {sessions.length === 0
-                  ? 'No sessions running. Create one to point an agent at a project folder and get an endpoint you can push events to.'
-                  : 'Pick a session to see its endpoint, activity and signal path.'}
-              </p>
-            </div>
-          </div>
+          <EmptyState
+            hasSessions={sessions.length > 0}
+            onNewSession={newSessionAnywhere}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
         )}
       </AppShell>
 
