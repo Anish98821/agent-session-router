@@ -63,7 +63,6 @@ function renderRail(over: Partial<React.ComponentProps<typeof SessionRail>> = {}
     // against, which is still what the rail shows until a project is picked.
     selectedProject: null,
     onSelectProject: vi.fn(),
-    onOpenArchive: vi.fn(),
     ...over,
   };
   render(<SessionRail {...props} />);
@@ -165,7 +164,7 @@ describe('SessionRail project grouping', () => {
     expect(screen.getByText('finished one')).toBeTruthy();
   });
 
-  it('keeps at most three finished sessions inline and sends the rest to the archive', async () => {
+  it('keeps three finished sessions inline and expands the rest in place', async () => {
     const user = userEvent.setup();
     const finished = [0, 1, 2, 3, 4].map((i) =>
       session({
@@ -175,15 +174,17 @@ describe('SessionRail project grouping', () => {
         createdAt: `2026-07-2${5 - i}T00:00:00.000Z`,
       }),
     );
-    const props = renderRail({ sessions: [SESSIONS[0], ...finished] });
+    renderRail({ sessions: [SESSIONS[0], ...finished] });
 
     // Newest three, by createdAt — the same ordering as everywhere else.
     expect(screen.getByText('finished 0')).toBeTruthy();
     expect(screen.getByText('finished 2')).toBeTruthy();
     expect(screen.queryByText('finished 3')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: /2 more in the archive/ }));
-    expect(props.onOpenArchive).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /show 2 more/i }));
+    expect(screen.getByText('finished 4')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /show less/i }));
+    expect(screen.queryByText('finished 4')).toBeNull();
   });
 
   it('does not cap finished sessions when the operator filtered FOR them', () => {
@@ -196,10 +197,10 @@ describe('SessionRail project grouping', () => {
 
     expect(screen.getByText('finished 4')).toBeTruthy();
     expect(screen.queryByText('Recently stopped')).toBeNull();
-    expect(screen.queryByRole('button', { name: /more in the archive/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /more$/i })).toBeNull();
   });
 
-  it('says nothing is running rather than rendering a bare archive link', () => {
+  it('says nothing is running when only finished sessions exist', () => {
     renderRail({
       sessions: [session({ id: 'z', status: 'stopped', workDir: 'C:\\Projects\\router' })],
     });

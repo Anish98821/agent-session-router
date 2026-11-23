@@ -1,5 +1,4 @@
 import {
-  Archive,
   LayoutGrid,
   LogOut,
   Menu,
@@ -16,19 +15,11 @@ import { ROUTES, useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-/** Sidebar nav. Dashboard and Settings live in the header as icons; the
- * session list below the nav is the sessions view. */
-const NAV = [{ to: ROUTES.archive, label: 'Archive', icon: Archive }] as const;
-
-const HEADER_NAV = [
-  { to: ROUTES.dashboard, label: 'Dashboard', icon: LayoutGrid },
-  { to: ROUTES.settings, label: 'Settings', icon: Settings },
-] as const;
-
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** The chassis: a full-width header (brand, search, Dashboard and Settings),
- * a left sidebar (new session, nav, session list) and the detail pane.
+/** The chassis: a full-width header (brand, search, Dashboard, theme), a left
+ * sidebar (new session, the session list, Settings in the footer) and the
+ * detail pane.
  *
  * Owns no data fetching: the rail and the detail come in as slots, which keeps
  * the layout testable on its own.
@@ -94,15 +85,17 @@ export function AppShell({
         </div>
 
         <nav aria-label="Header" className="flex shrink-0 items-center gap-0.5">
-          {HEADER_NAV.map((item) => (
-            <IconLink
-              key={item.to}
-              to={item.to}
-              label={item.label}
-              icon={item.icon}
-              active={item.to === '/' ? route === '/' : route.startsWith(item.to)}
-            />
-          ))}
+          <IconLink to={ROUTES.dashboard} label="Dashboard" icon={LayoutGrid} active={route === '/'} />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={toggle}
+            aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+          >
+            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </Button>
           <Button
             size="icon"
             className="ml-1 size-8 shrink-0 md:hidden"
@@ -132,37 +125,19 @@ export function AppShell({
             </Button>
           </div>
 
-          <nav aria-label="Main" className="shrink-0 border-b border-border px-2 pb-2 max-md:pt-2">
-            <ul className="space-y-0.5">
-              {NAV.map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    label={item.label}
-                    icon={item.icon}
-                    active={route.startsWith(item.to)}
-                    onNavigate={onToggleRail}
-                    railOpen={railOpen}
-                  />
-                </li>
-              ))}
-            </ul>
-          </nav>
-
           {/* The session list. `min-h-0` is what lets it scroll instead of
               pushing the footer off the bottom of a short viewport. */}
           <div className="flex min-h-0 flex-1 flex-col">{rail}</div>
 
           <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 flex-1 justify-start gap-2 px-2 text-muted-foreground"
-              onClick={toggle}
-            >
-              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-              <span className="text-xs">{theme === 'dark' ? 'Light' : 'Dark'} theme</span>
-            </Button>
+            <IconLink
+              to={ROUTES.settings}
+              label="Settings"
+              icon={Settings}
+              active={route.startsWith(ROUTES.settings)}
+              onNavigate={() => railOpen && onToggleRail()}
+            />
+            <span className="flex-1" />
             <a
               href={`https://github.com/Anish98821/agent-session-router/releases/tag/v${__APP_VERSION__}`}
               target="_blank"
@@ -205,67 +180,29 @@ export function AppShell({
   );
 }
 
-/** A real `<a href>`, not a `<button onClick={navigate}>`: these are routes, so
- * middle-click and ctrl-click must open a tab like any other link. */
-function NavLink({
-  to,
-  label,
-  icon: Icon,
-  active,
-  onNavigate,
-  railOpen,
-}: {
-  to: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  active: boolean;
-  onNavigate: () => void;
-  railOpen: boolean;
-}) {
-  const link = useLinkProps(to);
-  return (
-    <a
-      {...link}
-      aria-current={active ? 'page' : undefined}
-      onClick={(e) => {
-        link.onClick(e);
-        // On a phone the sidebar is an overlay covering the page you just asked
-        // for, so navigating has to close it. Only then — closing it on desktop
-        // would hide the session list for no reason.
-        if (!e.defaultPrevented) return;
-        if (railOpen) onNavigate();
-      }}
-      className={cn(
-        'flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm',
-        // Taller tap target on a phone, where this is a drawer.
-        'max-sm:py-2.5',
-        active
-          ? 'bg-accent font-medium text-foreground'
-          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-      )}
-    >
-      <Icon className="size-4 shrink-0" />
-      <span className="truncate">{label}</span>
-    </a>
-  );
-}
-
-/** An icon-only header link; the label is its accessible name and tooltip. */
+/** An icon-only link; the label is its accessible name and tooltip. */
 function IconLink({
   to,
   label,
   icon: Icon,
   active,
+  onNavigate,
 }: {
   to: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   active: boolean;
+  /** Runs after a client-side navigation, e.g. to close the phone drawer. */
+  onNavigate?: () => void;
 }) {
   const link = useLinkProps(to);
   return (
     <a
       {...link}
+      onClick={(e) => {
+        link.onClick(e);
+        if (e.defaultPrevented) onNavigate?.();
+      }}
       aria-label={label}
       title={label}
       aria-current={active ? 'page' : undefined}

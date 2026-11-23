@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Archive, ChevronRight, Layers, Plus, SearchX } from 'lucide-react';
+import { ChevronDown, ChevronRight, Layers, Plus, SearchX } from 'lucide-react';
 import type { SessionRecord } from '@/api';
 import { Empty } from '@/components/Empty';
 import { AgentIcon } from '@/components/AgentIcon';
@@ -30,10 +30,6 @@ interface Props {
   /** Which project the rail is scoped to; `null` shows every project grouped. */
   selectedProject: SelectedProject;
   onSelectProject: (root: SelectedProject) => void;
-  /** Open the full list of finished sessions. A callback rather than a link so
-   * the caller can also close the mobile drawer; the sidebar's Archive entry is
-   * the real anchor for opening it in a tab. */
-  onOpenArchive: () => void;
 }
 
 const ALL = 'all';
@@ -97,12 +93,12 @@ export function SessionRail({
   onNewSessionIn,
   selectedProject,
   onSelectProject,
-  onOpenArchive,
 }: Props) {
   const filtered = filters.agentType || filters.status;
   const groups = groupByProject(sessions);
   const { collapsed, toggle, expand } = useCollapsedProjects();
   const selectedRef = useRef<HTMLButtonElement | null>(null);
+  const [showAllStopped, setShowAllStopped] = useState(false);
 
   // Scoping to one project renders its sessions FLAT. Inside a single project
   // the group header would repeat what the switcher above it already says, and
@@ -118,8 +114,8 @@ export function SessionRail({
 
   // Finished sessions accumulate forever while running ones do not, so left
   // inline they eventually bury the sessions you came to look at. The rail
-  // keeps the running work plus the newest few finished ones; the rest live in
-  // the archive.
+  // keeps the running work plus the newest few finished ones; the rest are one
+  // click away, inline.
   //
   // The exception is a status filter naming a finished status: the operator has
   // explicitly asked to see stopped or errored sessions, and capping what they
@@ -128,12 +124,16 @@ export function SessionRail({
   const { active, inactive } = partitionByActivity(scopedSessions);
   const recentInactive = showingFinishedDeliberately
     ? []
-    : inactive.slice(0, RECENT_INACTIVE_LIMIT);
-  const archivedCount = showingFinishedDeliberately ? 0 : inactive.length - recentInactive.length;
+    : showAllStopped
+      ? inactive
+      : inactive.slice(0, RECENT_INACTIVE_LIMIT);
+  const hiddenCount = showingFinishedDeliberately
+    ? 0
+    : inactive.length - Math.min(inactive.length, RECENT_INACTIVE_LIMIT);
 
   // In the grouped view the sections carry only live sessions, and a project
   // with none drops out entirely rather than rendering as an empty header —
-  // it is still reachable from the switcher and the archive.
+  // it is still reachable from the switcher and the Recently stopped list.
   //
   // `total` is carried alongside deliberately: the header reads "live/total",
   // and after filtering `sessions.length` is the live count, so using it for
@@ -382,8 +382,8 @@ export function SessionRail({
             );
           })}
 
-        {/* The one separator between live work and finished work. Everything
-            past the newest few is in the archive rather than here. */}
+        {/* The one separator between live work and finished work. Past the
+            newest few, the rest expand in place. */}
         {recentInactive.length > 0 && (
           <section>
             <div className="flex items-center gap-2 border-b border-border px-3 py-2 pt-3">
@@ -396,19 +396,21 @@ export function SessionRail({
           </section>
         )}
 
-        {archivedCount > 0 && (
+        {hiddenCount > 0 && (
           <button
             type="button"
-            onClick={onOpenArchive}
+            onClick={() => setShowAllStopped((v) => !v)}
+            aria-expanded={showAllStopped}
             className={cn(
               'flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs',
               'text-muted-foreground hover:bg-accent/50 hover:text-foreground max-sm:py-3',
             )}
           >
-            <Archive aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {archivedCount} more in the archive
-            </span>
+            <ChevronDown
+              aria-hidden
+              className={cn('size-3.5 shrink-0 transition-transform', showAllStopped && 'rotate-180')}
+            />
+            <span className="truncate">{showAllStopped ? 'Show less' : `Show ${hiddenCount} more`}</span>
           </button>
         )}
       </div>

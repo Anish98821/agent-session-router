@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { authStatus, listSessions, onLocked } from '@/api';
 import type { SessionRecord } from '@/api';
 import { AppShell } from '@/components/AppShell';
-import { ArchivePage } from '@/components/ArchivePage';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DashboardPage } from '@/components/DashboardPage';
 import { LockScreen } from '@/components/LockScreen';
@@ -66,10 +65,9 @@ export function App() {
   const [selectedProject, setSelectedProject] = useSelectedProject();
   const route = useRoute();
   const onSettings = route === ROUTES.settings;
-  const onArchive = route === ROUTES.archive;
   // The open session lives in the URL, so refresh, Back and links all work.
   const selectedId = sessionIdFrom(route);
-  const onDashboard = !onSettings && !onArchive && !selectedId;
+  const onDashboard = !onSettings && !selectedId;
 
   // Anything else (old `/dashboard` bookmarks, a bare `/session`, typos) lands
   // on the dashboard with the address corrected.
@@ -179,23 +177,11 @@ export function App() {
             onNewSessionIn={newSessionIn}
             selectedProject={selectedProject}
             onSelectProject={setSelectedProject}
-            onOpenArchive={() => {
-              navigate(ROUTES.archive);
-              setRailOpen(false);
-            }}
           />
         }
       >
         {onSettings ? (
           <SettingsPage onAuthChanged={(status) => setAuthRequired(status.required)} />
-        ) : onArchive ? (
-          <ArchivePage
-            sessions={sessions}
-            loading={loading}
-            error={listError}
-            onSelectSession={selectSession}
-            onSelectProject={selectProject}
-          />
         ) : selectedId ? (
           // Keyed by session id so switching sessions remounts the pane,
           // discarding the previous session's composer state rather than

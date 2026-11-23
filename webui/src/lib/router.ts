@@ -22,7 +22,6 @@ function notify() {
 /** Where each top-level view lives. */
 export const ROUTES = {
   dashboard: '/',
-  archive: '/archive',
   settings: '/settings',
 } as const;
 

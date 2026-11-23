@@ -44,7 +44,8 @@ export function BrandMark({ className }: { className?: string }) {
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span
-      className={cn('truncate text-[19px] leading-none font-medium', className)}
+      // Not leading-none: with truncate's overflow:hidden it clips the g's descender.
+      className={cn('truncate pb-0.5 text-[19px] leading-[1.3] font-medium', className)}
       style={{ fontFamily: "'Grenze', ui-serif, Georgia, serif" }}
     >
       agent session router
