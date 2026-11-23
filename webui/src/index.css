@@ -64,8 +64,8 @@
   /* Plain :root variables, not @theme values: `@theme inline` bakes its value
      into every utility, so a font set there cannot be changed at runtime.
      The font demo switcher overwrites these two on <html>. */
-  --app-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --app-font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --app-font-sans: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --app-font-mono: 'Geist Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
 .dark {
