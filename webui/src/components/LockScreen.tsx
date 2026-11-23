@@ -3,6 +3,7 @@ import { Loader2, Lock } from 'lucide-react';
 import { unlockWithPin } from '@/api';
 import { BrandMark } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 /**
  * The PIN lock over the whole UI.
@@ -81,7 +82,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           }}
           className="space-y-3"
         >
-          <input
+          <Input
             ref={inputRef}
             value={pin}
             onChange={(e) => onChange(e.target.value)}
@@ -93,7 +94,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             maxLength={6}
             disabled={busy || retryAfter > 0}
             aria-label="PIN"
-            className="w-full rounded-md border border-border bg-transparent px-3 py-3 text-center text-2xl tracking-[0.5em] outline-none focus-visible:border-ring disabled:opacity-50"
+            className="h-14 text-center text-2xl tracking-[0.5em] md:text-2xl"
           />
 
           <p className="min-h-5 text-xs text-signal-error" role="alert">

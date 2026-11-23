@@ -6,6 +6,7 @@ import { AgentIcon } from '@/components/AgentIcon';
 import { StatusDot } from '@/components/StatusDot';
 import { ALL_PROJECTS, ProjectSwitcher, type SelectedProject } from '@/components/ProjectSwitcher';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   RECENT_INACTIVE_LIMIT,
   groupByProject,
@@ -35,9 +36,7 @@ interface Props {
   onOpenArchive: () => void;
 }
 
-const selectClass =
-  'h-7 rounded-md border border-border bg-background px-1.5 text-xs text-muted-foreground ' +
-  'focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2';
+const ALL = 'all';
 
 const COLLAPSED_KEY = 'asr.collapsedProjects';
 
@@ -247,28 +246,36 @@ export function SessionRail({
       />
 
       <div className="flex shrink-0 gap-1.5 border-b border-border px-3 py-2">
-        <select
-          aria-label="Filter by agent"
-          className={cn(selectClass, 'flex-1')}
-          value={filters.agentType}
-          onChange={(e) => onFiltersChange({ ...filters, agentType: e.target.value })}
+        <Select
+          value={filters.agentType || ALL}
+          onValueChange={(v) => onFiltersChange({ ...filters, agentType: v === ALL ? '' : v })}
         >
-          <option value="">All agents</option>
-          <option value="claude">claude</option>
-          <option value="codex">codex</option>
-        </select>
-        <select
-          aria-label="Filter by status"
-          className={cn(selectClass, 'flex-1')}
-          value={filters.status}
-          onChange={(e) => onFiltersChange({ ...filters, status: e.target.value })}
+          <SelectTrigger size="sm" aria-label="Filter by agent" className="h-7 min-w-0 flex-1 px-2 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            <SelectItem value={ALL}>All agents</SelectItem>
+            <SelectItem value="claude">Claude Code</SelectItem>
+            <SelectItem value="codex">Codex</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={filters.status || ALL}
+          onValueChange={(v) => onFiltersChange({ ...filters, status: v === ALL ? '' : v })}
         >
-          <option value="">All statuses</option>
-          <option value="starting">starting</option>
-          <option value="running">running</option>
-          <option value="stopped">stopped</option>
-          <option value="error">error</option>
-        </select>
+          <SelectTrigger size="sm" aria-label="Filter by status" className="h-7 min-w-0 flex-1 px-2 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            <SelectItem value={ALL}>All statuses</SelectItem>
+            {(['running', 'starting', 'stopped', 'error'] as const).map((s) => (
+              <SelectItem key={s} value={s}>
+                <StatusDot status={s} />
+                <span className="capitalize">{s}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

@@ -3,6 +3,7 @@ import { FolderOpen, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createSession } from '@/api';
 import type { AgentType, SessionRecord } from '@/api';
+import { AgentIcon } from '@/components/AgentIcon';
 import { BrowseDialog } from '@/components/BrowseDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { basename } from '@/lib/paths';
 
@@ -121,17 +123,26 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="agentType">Agent</Label>
-              <select
-                id="agentType"
+              <Select
                 required
                 disabled={creating}
                 value={agentType}
-                onChange={(e) => setAgentType(e.target.value as AgentType)}
-                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                onValueChange={(v) => setAgentType(v as AgentType)}
               >
-                <option value="claude">claude</option>
-                <option value="codex">codex — not implemented yet</option>
-              </select>
+                <SelectTrigger id="agentType" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="claude">
+                    <AgentIcon agentType="claude" className="size-3.5" />
+                    Claude Code
+                  </SelectItem>
+                  <SelectItem value="codex" disabled>
+                    Codex
+                    <span className="text-xs text-muted-foreground">soon</span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">

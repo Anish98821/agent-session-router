@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -215,13 +216,13 @@ export function BrowseDialog({ open, initialPath, onCancel, onChoose }: Props) {
               {rootLabel(root, listing.separator)}
             </Button>
           ))}
-          <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
+          <label className="ml-auto flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none">
+            <Checkbox
               checked={showHidden}
-              onChange={(e) => {
-                setShowHidden(e.target.checked);
-                void load(listing.path, e.target.checked);
+              onCheckedChange={(v) => {
+                const next = v === true;
+                setShowHidden(next);
+                void load(listing.path, next);
               }}
             />
             Show hidden
