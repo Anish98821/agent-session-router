@@ -101,7 +101,7 @@ describe('SessionDetail webhook composer', () => {
     render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
 
     await user.click(await screen.findByRole('tab', { name: /Activity/ }));
-    expect(await screen.findByText(/Nothing has come through yet/)).toBeTruthy();
+    expect(await screen.findByText('No events yet')).toBeTruthy();
   });
 
   it('offers the terminal for a running pty-backed session', async () => {
