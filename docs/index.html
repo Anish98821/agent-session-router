@@ -8,10 +8,10 @@
 <meta property="og:title" content="agent-session-router" />
 <meta property="og:description" content="Always-on coding agents you can post to. Many input points converge on one router, which delivers each event to one addressed live session." />
 <meta property="og:type" content="website" />
-<meta property="og:url" content="https://anish98821.github.io/agent-session-router/" />
+<meta property="og:url" content="https://asr.anishu.dev/" />
 <meta property="og:image" content="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/banner.png" />
 <meta name="twitter:card" content="summary_large_image" />
-<link rel="canonical" href="https://anish98821.github.io/agent-session-router/" />
+<link rel="canonical" href="https://asr.anishu.dev/" />
 <!-- The supplied mark. Kept as artwork rather than redrawn: the ink is
      re-coloured per theme and the white background made transparent, so the
      brand circle survives in both. See assets/README for how they're made. -->
@@ -202,7 +202,7 @@ a:focus-visible, button:focus-visible {
    after `.wrap` at equal specificity and reset the sides to 0, which was
    invisible on a wide screen because max-width left slack, and flush to the
    edge on a phone. */
-.wrap { max-width: 1000px; margin: 0 auto; padding-left: 28px; padding-right: 28px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: 28px; padding-right: 28px; }
 @media (max-width: 640px) { .wrap { padding-left: 18px; padding-right: 18px; } }
 
 /* ------------------------------------------------------------ top bar --- */
@@ -611,6 +611,146 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
 .foot-links a:hover { color: var(--ink); }
 .foot-word { padding: 7px 10px; border-radius: var(--radius); transition: color .15s, background .15s; }
 .foot-word:hover { background: var(--lift); }
+
+/* ===================================================== modern layer ===== */
+/* Everything below refines the original rather than replacing it: same
+   tokens, same three voices, same diagram and choreography. */
+
+/* header: section links on wide screens only (the 320px rule above stands) */
+.top-in { gap: 24px; }
+.top-nav { display: flex; gap: 22px; margin-left: auto; font-size: 13px; color: var(--ink-dim); }
+.top-nav a { transition: color .15s; }
+.top-nav a:hover { color: var(--ink); }
+@media (max-width: 900px) { .top-nav { display: none; } }
+
+/* hero: centred, with a soft field of light and a faint grid behind it */
+main { position: relative; z-index: 0; overflow-x: clip; }
+.hero { position: relative; text-align: center; padding-top: 72px; }
+.hero::before {
+  content: ""; position: absolute; left: 50%; top: -56px; width: 100vw; transform: translateX(-50%);
+  height: 820px; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 55% 50% at 50% 0%, color-mix(in oklab, var(--brand) 16%, transparent), transparent 70%),
+    linear-gradient(color-mix(in oklab, var(--ink) 5%, transparent) 1px, transparent 1px) 50% 0 / 56px 56px,
+    linear-gradient(90deg, color-mix(in oklab, var(--ink) 5%, transparent) 1px, transparent 1px) 50% 0 / 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 60% 75% at 50% 5%, #000 25%, transparent 75%);
+          mask-image: radial-gradient(ellipse 60% 75% at 50% 5%, #000 25%, transparent 75%);
+}
+.hero h1 { margin: 24px auto 0; font-size: clamp(2.8rem, 7.4vw, 5.4rem); line-height: .98; max-width: 16ch; }
+.hero .hero-sub { margin: 24px auto 0; font-size: 17px; max-width: 58ch; }
+.pill {
+  display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--ink-dim);
+  padding: 6px 14px 6px 11px; border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--ink) 12%, transparent);
+  background: color-mix(in oklab, var(--chassis) 70%, transparent);
+  transition: color .15s, border-color .15s;
+}
+.pill:hover { color: var(--ink); border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); }
+.pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--running); box-shadow: 0 0 0 3px color-mix(in oklab, var(--running) 22%, transparent); }
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 12px; margin-top: 32px; }
+.hero-actions .cmd { margin: 0; min-width: 0; flex: 0 1 420px; }
+.hero .hero-links { justify-content: center; }
+.btn-ghost {
+  display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; min-height: 46px; font-size: 13.5px;
+  border: 1px solid var(--rule); border-radius: 8px; background: var(--lift);
+  transition: border-color .15s, background .15s;
+}
+.btn-ghost:hover { border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); }
+.cmd { border-radius: 8px; box-shadow: 0 10px 34px -14px color-mix(in oklab, var(--brand) 45%, transparent); }
+.cmd code { padding: 14px 16px; }
+
+/* the diagram sits on a quiet glass stage */
+.stage {
+  margin: 60px 0 0; padding: 34px 38px; text-align: left;
+  border-radius: 18px;
+  border: 1px solid color-mix(in oklab, var(--ink) 9%, transparent);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--chassis) 72%, transparent), color-mix(in oklab, var(--void) 55%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ink) 7%, transparent), 0 30px 80px -40px rgba(0,0,0,.55);
+}
+.stage .flow { margin: 0; min-height: 290px; }
+.stage .node { font-size: 13.5px; padding: 8px 13px; }
+@media (max-width: 760px) { .stage { padding: 22px 14px; margin-top: 44px; } .stage .flow { min-height: 0; } }
+
+/* sections: more presence */
+.section { padding-top: 128px; }
+@media (max-width: 640px) { .section { padding-top: 88px; } }
+h2 { font-size: clamp(2rem, 4.4vw, 3rem); line-height: 1.05; }
+.lede { font-size: 16.5px; }
+
+/* the product, in a browser frame (always dark: it is the app's dark theme) */
+.browser {
+  border-radius: 14px; overflow: hidden; background: #0a0c10;
+  border: 1px solid color-mix(in oklab, var(--ink) 12%, transparent);
+  box-shadow: 0 40px 100px -40px color-mix(in oklab, var(--brand) 40%, transparent), 0 20px 50px -30px rgba(0,0,0,.6);
+}
+.browser-bar, .term-bar {
+  display: flex; align-items: center; gap: 7px; padding: 11px 14px;
+  border-bottom: 1px solid #212936; background: #13171f;
+}
+.browser-bar span, .term-bar span { width: 10px; height: 10px; border-radius: 50%; background: #2a3240; }
+.browser-bar em, .term-bar em { font-style: normal; font-size: 11.5px; color: #8b94a5; margin-left: 10px; }
+.browser-bar em { margin: 0 auto; padding: 3px 16px; border-radius: 6px; background: #0a0c10; transform: translateX(-20px); }
+.browser video { display: block; width: 100%; height: auto; }
+#proof .shot figcaption { text-align: center; margin-left: auto; margin-right: auto; }
+
+/* why: the router side carries the light */
+.panel { border-radius: 12px; padding: 24px; }
+.panel h3 { font-size: 15px; }
+.panel-hi {
+  border-color: color-mix(in oklab, var(--brand) 40%, var(--rule));
+  background: linear-gradient(160deg, color-mix(in oklab, var(--brand) 10%, var(--chassis)), var(--chassis) 60%);
+}
+.panel-hi .panel-tag { color: var(--brand); border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); }
+
+/* how: three steps across, then one terminal */
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.step { grid-template-columns: 1fr; gap: 12px; padding: 22px; border: 1px solid var(--rule); border-radius: 12px; background: var(--chassis); }
+.step:last-child { border-bottom: 1px solid var(--rule); }
+.step::before {
+  content: counter(s); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12.5px; color: var(--brand); padding: 0;
+  border: 1px solid color-mix(in oklab, var(--brand) 45%, var(--rule));
+}
+@media (max-width: 780px) { .steps { grid-template-columns: 1fr; } }
+.term { margin-top: 14px; border-radius: 12px; overflow: hidden; border: 1px solid #212936; background: #0a0c10; }
+.term pre { border: 0; border-radius: 0; background: #0a0c10; padding: 20px 22px; font-size: 13.5px; }
+.term pre code { color: #e8ecf2; }
+.term .c-dim { color: #8b94a5; }
+.term .c-run { color: #5eead4; }
+
+/* features: a bento grid; the two big cells carry real captures */
+.bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 34px; }
+.bento .b-term { grid-column: span 2; }
+.bento .b-mobile { grid-row: span 2; display: flex; flex-direction: column; }
+.bento img { display: block; width: 100%; height: auto; margin-top: 18px; border-radius: 8px; border: 1px solid var(--rule); }
+.b-term img { aspect-ratio: 16 / 7; object-fit: cover; object-position: center 72%; }
+.b-mobile img { width: 72%; margin: auto auto 0; padding-top: 18px; border: 0; border-radius: 14px; }
+@media (max-width: 860px) { .bento { grid-template-columns: 1fr 1fr; } .bento .b-mobile { grid-row: auto; } }
+@media (max-width: 560px) { .bento { grid-template-columns: 1fr; } .bento .b-term { grid-column: auto; } }
+
+/* security note keeps the amber edge from the original .note */
+#security .panel { border-left: 2px solid var(--starting); }
+
+/* install: command and requirements side by side */
+.install { display: grid; grid-template-columns: 1.1fr 1fr; gap: 36px; align-items: start; margin-top: 30px; }
+.install .term { margin-top: 0; }
+.install .req { margin-top: 0; }
+@media (max-width: 780px) { .install { grid-template-columns: 1fr; gap: 24px; } }
+
+.faq summary { font-size: 14.5px; padding: 18px 0; }
+
+/* closing call to action */
+.cta {
+  text-align: center; padding: 68px 28px; border-radius: 20px;
+  border: 1px solid color-mix(in oklab, var(--brand) 30%, var(--rule));
+  background:
+    radial-gradient(ellipse 70% 90% at 50% 0%, color-mix(in oklab, var(--brand) 15%, transparent), transparent 70%),
+    var(--chassis);
+}
+.cta h2 { margin: 0 auto 14px; }
+.cta .lede { margin: 0 auto; }
+@media (max-width: 640px) { .cta { padding: 44px 18px; } }
+footer { margin-top: 96px; }
 </style>
 </head>
 <body>
@@ -622,6 +762,13 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       <img class="brand-mark on-light" src="assets/icon-on-light.png" alt="" width="26" height="26" />
       <span class="brand-name">agent session router</span>
     </div>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="#proof">Product</a>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
     <nav class="top-links">
       <!-- Icons rather than words: these two are the destinations everyone
            already recognises by mark, and at 320px the labels cost the room
@@ -649,6 +796,7 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
 <main>
 
   <section class="wrap hero">
+    <a class="pill" href="https://github.com/Anish98821/agent-session-router"><span class="pill-dot"></span>Open source and self-hosted. Works with Claude Code.</a>
     <h1>Route anything into the session that should handle it.</h1>
     <p class="hero-sub prose">
       An always-on coding agent you can post to. CI, monitoring, chat and your
@@ -656,6 +804,21 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       addressed by id.
     </p>
 
+    <div class="hero-actions">
+      <div class="cmd">
+        <code id="cmd-text">npm install -g agent-session-router</code>
+        <button class="copy" id="copy" type="button">Copy</button>
+      </div>
+      <a class="btn-ghost" href="https://github.com/Anish98821/agent-session-router"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+        </svg>View on GitHub</a>
+    </div>
+    <p class="hero-links">
+      <a href="#install">Requirements</a>
+      <a href="https://www.npmjs.com/package/agent-session-router">npm</a>
+      <span>MIT</span>
+    </p>
+    <div class="stage">
       <div class="flow" role="img" aria-label="Five senders — CI, monitoring, chat, the web UI and a terminal — all converge on one router. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
         <div class="col-in" aria-hidden="true">
           <div class="node">
@@ -774,25 +937,21 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
           </div>
         </div>
       </div>
-
-    <div class="cmd">
-      <code id="cmd-text">npm install -g agent-session-router</code>
-      <button class="copy" id="copy" type="button">Copy</button>
     </div>
-    <p class="hero-links">
-      <a href="#install">Requirements</a>
-      <a href="https://github.com/Anish98821/agent-session-router">Source</a>
-      <a href="https://www.npmjs.com/package/agent-session-router">npm</a>
-      <span>MIT</span>
-    </p>
   </section>
 
   <section class="wrap section" id="proof">
     <p class="eyebrow">In the app</p>
     <h2>An event arriving in a session.</h2>
     <figure class="shot">
-      <img src="assets/shot-activity.png" width="1568" height="688" loading="lazy"
-           alt="The router's web UI. A rail on the left groups three running sessions under two projects. The detail pane shows a signal path reading webhook, router, channel port 61139, claude process 18924, and an activity timeline: an inbound CI failure, and the agent's reply naming the file that regressed." />
+      <div class="browser">
+        <div class="browser-bar"><span></span><span></span><span></span><em>127.0.0.1:4500</em></div>
+        <video autoplay muted loop playsinline preload="metadata" poster="assets/webui-poster.jpg" width="1600" height="900"
+               aria-label="The router's web UI. A CI failure arrives in the api session, the signal path from webhook to router to channel to Claude lights up hop by hop, and the agent's reply appears beneath it.">
+          <source src="assets/webui.webm" type="video/webm" />
+          <source src="assets/webui.mp4" type="video/mp4" />
+        </video>
+      </div>
       <figcaption class="prose">
         A CI failure posted to a session id. The reply came from the agent
         already open in that repo.
@@ -815,7 +974,7 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
           The webhook starts an agent that re-reads what yours already knew.
         </p>
       </div>
-      <div class="panel">
+      <div class="panel panel-hi">
         <span class="panel-tag">With one</span>
         <h3>The session you're already in</h3>
         <p class="prose">
@@ -850,14 +1009,16 @@ footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 5
       </li>
     </ol>
 
-    <div class="two">
+    <div class="term">
+      <div class="term-bar"><span></span><span></span><span></span><em>~/code</em></div>
       <pre><code><span class="c-dim"># start a session in a project</span>
 curl -X POST localhost:4500/sessions \
   -d '{"agentType":"claude",
        "workDir":"~/code/api"}'
 
-<span class="c-run">201</span> <span class="c-dim">{ "id": "sess_abc123", … }</span></code></pre>
-      <pre><code><span class="c-dim"># send it your CI failure</span>
+<span class="c-run">201</span> <span class="c-dim">{ "id": "sess_abc123", … }</span>
+
+<span class="c-dim"># send it your CI failure</span>
 curl -X POST localhost:4500/webhooks/sess_abc123 \
   -d '{"content":"build #42 failed on main",
        "callback_url":"https://ci.example.com/hook"}'
@@ -875,10 +1036,16 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
   <section class="wrap section" id="features">
     <p class="eyebrow">What's in it</p>
     <h2>A session manager, not just a webhook sink.</h2>
-    <div class="grid3">
-      <div class="panel">
+    <div class="bento">
+      <div class="panel b-term">
         <h3>Browser terminal</h3>
-        <p class="prose">Attach to any session's pty. Detaching never kills it.</p>
+        <p class="prose">Attach to any session's pty from the web UI. Detaching never kills it.</p>
+        <img src="assets/shot-terminal.png" width="1568" height="688" loading="lazy" alt="A session's terminal in the web UI, with a row of control-key buttons above the live Claude Code output." />
+      </div>
+      <div class="panel b-mobile">
+        <h3>On your phone, too</h3>
+        <p class="prose">The same UI works at phone width, so you can check on a session wherever you can reach the router.</p>
+        <img src="assets/shot-mobile.png" loading="lazy" alt="The router's web UI at phone width, listing sessions grouped by project." />
       </div>
       <div class="panel">
         <h3>Scoped keys</h3>
@@ -894,7 +1061,7 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
       </div>
       <div class="panel">
         <h3>Agent-agnostic core</h3>
-        <p class="prose">Claude Code ships working. Codex is a stub.</p>
+        <p class="prose">Claude Code ships working. A Codex adapter is next.</p>
       </div>
       <div class="panel">
         <h3>Loopback by default</h3>
@@ -926,19 +1093,22 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
     <p class="eyebrow">Install</p>
     <h2>Run it on your own machine.</h2>
 
+    <div class="install">
+      <div>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span><em>terminal</em></div>
 <pre><code>npm install -g agent-session-router
 agent-session-router --port 4500</code></pre>
-
-    <p class="lede prose" style="margin-top:22px">
-      Then open <code>http://127.0.0.1:4500</code>.
-    </p>
-
-    <ul class="req prose">
+        </div>
+        <p class="lede prose" style="margin-top:18px">Then open <code>http://127.0.0.1:4500</code>.</p>
+      </div>
+      <ul class="req prose">
       <li>Node.js 20 or newer</li>
       <li>The <code>claude</code> CLI on your <code>PATH</code></li>
       <li>A Claude account with Channels available (research preview at time of writing)</li>
       <li>Prebuilt on macOS and Windows; Linux compiles <code>node-pty</code></li>
-    </ul>
+      </ul>
+    </div>
   </section>
 
   <section class="wrap section" id="faq">
@@ -1012,6 +1182,17 @@ agent-session-router --port 4500</code></pre>
     </div>
   </section>
 
+  <section class="wrap section">
+    <div class="cta">
+      <h2>Give your agents an inbox.</h2>
+      <p class="lede prose">Install it, start a session, and post your first event in about a minute.</p>
+      <div class="hero-actions">
+        <div class="cmd"><code id="cmd-text-2">npm install -g agent-session-router</code><button class="copy" data-target="cmd-text-2" type="button">Copy</button></div>
+        <a class="btn-ghost" href="https://github.com/Anish98821/agent-session-router/blob/main/README.md">Read the docs</a>
+      </div>
+    </div>
+  </section>
+
 </main>
 
 <footer>
@@ -1076,7 +1257,7 @@ agent-session-router --port 4500</code></pre>
   var targets = [];
   function collect(container) {
     Array.prototype.forEach.call(container.children, function (el) {
-      if (el.matches('.grid3, .two, .steps')) {
+      if (el.matches('.grid3, .two, .steps, .bento')) {
         Array.prototype.forEach.call(el.children, function (kid) { targets.push(kid); });
       } else {
         targets.push(el);
@@ -1133,10 +1314,9 @@ agent-session-router --port 4500</code></pre>
 
 // Copy the install command. The label states what happened, in the same
 // vocabulary as the control that did it.
-(function () {
-  var btn = document.getElementById('copy');
+document.querySelectorAll('.copy').forEach(function (btn) {
   btn.addEventListener('click', function () {
-    var text = document.getElementById('cmd-text').textContent;
+    var text = document.getElementById(btn.getAttribute('data-target') || 'cmd-text').textContent;
     navigator.clipboard.writeText(text).then(function () {
       btn.textContent = 'Copied';
       setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
@@ -1145,7 +1325,12 @@ agent-session-router --port 4500</code></pre>
       setTimeout(function () { btn.textContent = 'Copy'; }, 2400);
     });
   });
-})();
+});
+
+// Reduced motion: the product video stays on its poster frame, with controls.
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  document.querySelectorAll('video').forEach(function (v) { v.removeAttribute('autoplay'); v.pause(); v.controls = true; });
+}
 </script>
 </body>
 </html>

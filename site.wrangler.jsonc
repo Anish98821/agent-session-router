@@ -1,0 +1,12 @@
+// The landing page at asr.anishu.dev: an assets-only Worker serving docs/.
+// Deploy with: npx wrangler deploy -c site.wrangler.jsonc
+{
+  "name": "asr-site",
+  "compatibility_date": "2025-11-01",
+  "assets": {
+    "directory": "./docs",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "asr.anishu.dev", "custom_domain": true }]
+}
