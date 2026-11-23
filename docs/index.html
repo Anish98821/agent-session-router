@@ -22,8 +22,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <!-- The app bundles its fonts because it must work offline on localhost.
      This page has no such constraint, so the CDN is the simpler choice here.
-     Grenze is the wordmark's face, so it becomes the display voice here. -->
-<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+     Same faces as the app: Sora, Geist Mono, and Grenze for the wordmark. -->
+<link href="https://fonts.googleapis.com/css2?family=Grenze:wght@500&family=Sora:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <script>
   // Runs before first paint, so the reveal styles never flash visible->hidden.
   // Gated on IntersectionObserver existing: if it doesn't, .js is never added
@@ -144,46 +144,31 @@ body {
   margin: 0;
   background: var(--void);
   color: var(--ink);
-  /* Mono is the default voice — ids, ports, paths, labels, buttons.
-     Sans is opt-in for prose only. Same split as the app. */
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Sora is the default voice, as in the app. Mono is for code only. */
+  font-family: "Sora", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* Three voices, each with one job:
-   Grenze      — display. The wordmark's own face, so headlines are set in the
-                 logo's voice rather than beside it. Used ONLY at large sizes:
-                 it is condensed with a small x-height and flared, angular
-                 terminals, which read as character at 70px and as noise at 15.
-                 Body copy must never be set in it.
-   Plex Serif  — prose. Serif so the page reads as one idea with the wordmark,
-                 but a *text* serif rather than the display one. It is also a
-                 sibling of the mono below, so the two share metrics and design
-                 DNA and the working text stays a single system.
-   Plex Mono   — data and controls: ids, ports, paths, code, eyebrows, buttons.
-
-   Plex Sans used to hold the prose role and now has no consumer, so it is
-   dropped from the font request rather than left loading unused. */
+/* Three faces, matching the app:
+   Grenze      — the wordmark's own face. The lockup and the hero headline only:
+                 condensed and flared, it reads as character at 70px and as
+                 noise at 15.
+   Sora        — everything else: headings, prose, controls.
+   Geist Mono  — code, commands, ids. */
 .prose {
-  font-family: "IBM Plex Serif", ui-serif, Georgia, serif;
-  line-height: 1.62;
-  /* Plex Serif sets a touch smaller on the body than Plex Sans did at the
-     same nominal size, so the base ticks up to hold the same reading colour.
-     Components that set their own size (.panel p, .shot figcaption) are unaffected. */
-  font-size: 15.5px;
+  line-height: 1.65;
+  font-size: 15px;
 }
 .display {
   font-family: "Grenze", ui-serif, Georgia, serif;
   font-weight: 500;
   letter-spacing: 0;
 }
-/* Required, not tidiness: the UA stylesheet sets code/pre/kbd/samp to
-   `monospace`, which beats the inherited body font — so every code block was
-   rendering in the browser's default mono, not Plex Mono. Invisible while the
-   body was also mono; obvious once prose became serif. */
-code, pre, kbd, samp { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* The UA stylesheet sets code/pre/kbd/samp to `monospace`, which beats the
+   inherited body font — so they need the mono named explicitly. */
+code, pre, kbd, samp { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* Mono runs optically larger than serif at the same size, so inline code is
    pulled back to sit on the prose line rather than shout over it. Scoped to
    .prose so the code blocks, which set their own size, are untouched. */
@@ -500,9 +485,8 @@ h1 {
 .eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
 h2 {
   margin: 0 0 16px;
-  font-family: "Grenze", ui-serif, Georgia, serif;
-  font-size: clamp(1.7rem, 3.6vw, 2.3rem);
-  font-weight: 500; letter-spacing: 0; line-height: 1.12; max-width: 22ch;
+  font-size: clamp(1.6rem, 3.2vw, 2.1rem);
+  font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; max-width: 24ch;
 }
 .lede { margin: 0; color: var(--ink-dim); max-width: 62ch; }
 
@@ -573,10 +557,10 @@ td:first-child { white-space: nowrap; }
 .req li::before { content: ""; position: absolute; left: 2px; top: 17px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-dim); }
 
 /* ------------------------------------------------------------- shots --- */
-/* Screenshots carry the claims the copy used to spell out, which is the whole
-   reason this page could lose two thirds of its prose. They are real captures
-   of a running router — the ids, ports and pids in them belong to a live
-   session — so they must never be replaced with a mockup. */
+/* Screenshots carry the claims the copy used to spell out. They are the real
+   built web UI, captured headless against a fixture server with demo sessions
+   (the terminal output is scripted), so they show no one's machine or account.
+   Re-shoot them whenever the UI changes rather than editing them by hand. */
 .shot { margin: 30px 0 0; }
 .shot img {
   display: block; width: 100%; height: auto;
@@ -674,7 +658,7 @@ main { position: relative; z-index: 0; overflow-x: clip; }
 /* sections: more presence */
 .section { padding-top: 128px; }
 @media (max-width: 640px) { .section { padding-top: 88px; } }
-h2 { font-size: clamp(2rem, 4.4vw, 3rem); line-height: 1.05; }
+h2 { font-size: clamp(1.8rem, 3.8vw, 2.6rem); line-height: 1.1; }
 .lede { font-size: 16.5px; }
 
 /* the product, in a browser frame (always dark: it is the app's dark theme) */
@@ -690,7 +674,16 @@ h2 { font-size: clamp(2rem, 4.4vw, 3rem); line-height: 1.05; }
 .browser-bar span, .term-bar span { width: 10px; height: 10px; border-radius: 50%; background: #2a3240; }
 .browser-bar em, .term-bar em { font-style: normal; font-size: 11.5px; color: #8b94a5; margin-left: 10px; }
 .browser-bar em { margin: 0 auto; padding: 3px 16px; border-radius: 6px; background: #0a0c10; transform: translateX(-20px); }
-.browser video { display: block; width: 100%; height: auto; }
+.browser img { display: block; width: 100%; height: auto; }
+/* The gallery: one browser frame, four views, light or dark with the page. */
+.tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 18px; }
+.tabs button {
+  font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  color: var(--ink-dim); background: transparent; border: 1px solid var(--rule);
+  transition: color .15s, background .15s, border-color .15s;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); background: var(--lift); border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); }
 #proof .shot figcaption { text-align: center; margin-left: auto; margin-right: auto; }
 
 /* why: the router side carries the light */
@@ -716,14 +709,14 @@ h2 { font-size: clamp(2rem, 4.4vw, 3rem); line-height: 1.05; }
 .term pre { border: 0; border-radius: 0; background: #0a0c10; padding: 20px 22px; font-size: 13.5px; }
 .term pre code { color: #e8ecf2; }
 .term .c-dim { color: #8b94a5; }
-.term .c-run { color: #5eead4; }
+.term .c-run { color: #4ade80; }
 
 /* features: a bento grid; the two big cells carry real captures */
 .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 34px; }
 .bento .b-term { grid-column: span 2; }
 .bento .b-mobile { grid-row: span 2; display: flex; flex-direction: column; }
 .bento img { display: block; width: 100%; height: auto; margin-top: 18px; border-radius: 8px; border: 1px solid var(--rule); }
-.b-term img { aspect-ratio: 16 / 7; object-fit: cover; object-position: center 72%; }
+.b-term img { aspect-ratio: 16 / 8; object-fit: cover; object-position: top left; }
 .b-mobile img { width: 72%; margin: auto auto 0; padding-top: 18px; border: 0; border-radius: 14px; }
 @media (max-width: 860px) { .bento { grid-template-columns: 1fr 1fr; } .bento .b-mobile { grid-row: auto; } }
 @media (max-width: 560px) { .bento { grid-template-columns: 1fr; } .bento .b-term { grid-column: auto; } }
@@ -942,20 +935,19 @@ footer { margin-top: 96px; }
 
   <section class="wrap section" id="proof">
     <p class="eyebrow">In the app</p>
-    <h2>An event arriving in a session.</h2>
+    <h2>Every session, one place.</h2>
     <figure class="shot">
+      <div class="tabs" role="tablist" aria-label="Screens">
+        <button type="button" role="tab" aria-selected="true" data-shot="dashboard">Dashboard</button>
+        <button type="button" role="tab" aria-selected="false" data-shot="session">Session</button>
+        <button type="button" role="tab" aria-selected="false" data-shot="activity">Activity</button>
+        <button type="button" role="tab" aria-selected="false" data-shot="terminal">Terminal</button>
+      </div>
       <div class="browser">
         <div class="browser-bar"><span></span><span></span><span></span><em>127.0.0.1:4500</em></div>
-        <video autoplay muted loop playsinline preload="metadata" poster="assets/webui-poster.jpg" width="1600" height="900"
-               aria-label="The router's web UI. A CI failure arrives in the api session, the signal path from webhook to router to channel to Claude lights up hop by hop, and the agent's reply appears beneath it.">
-          <source src="assets/webui.webm" type="video/webm" />
-          <source src="assets/webui.mp4" type="video/mp4" />
-        </video>
+        <img id="shot-dark" class="on-dark" src="assets/shots/dashboard-dark.webp" width="2880" height="1800" alt="The router's dashboard: active sessions grouped by project, with live status." />
+        <img id="shot-light" class="on-light" src="assets/shots/dashboard-light.webp" width="2880" height="1800" alt="The router's dashboard: active sessions grouped by project, with live status." />
       </div>
-      <figcaption class="prose">
-        A CI failure posted to a session id. The reply came from the agent
-        already open in that repo.
-      </figcaption>
     </figure>
   </section>
 
@@ -1040,12 +1032,14 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
       <div class="panel b-term">
         <h3>Browser terminal</h3>
         <p class="prose">Attach to any session's pty from the web UI. Detaching never kills it.</p>
-        <img src="assets/shot-terminal.png" width="1568" height="688" loading="lazy" alt="A session's terminal in the web UI, with a row of control-key buttons above the live Claude Code output." />
+        <img class="on-dark" src="assets/shots/terminal-panel-dark.webp" width="1696" height="1240" loading="lazy" alt="A session's terminal in the web UI, with control-key buttons above the live Claude Code output." />
+        <img class="on-light" src="assets/shots/terminal-panel-light.webp" width="1696" height="1240" loading="lazy" alt="A session's terminal in the web UI, with control-key buttons above the live Claude Code output." />
       </div>
       <div class="panel b-mobile">
         <h3>On your phone, too</h3>
-        <p class="prose">The same UI works at phone width, so you can check on a session wherever you can reach the router.</p>
-        <img src="assets/shot-mobile.png" loading="lazy" alt="The router's web UI at phone width, listing sessions grouped by project." />
+        <p class="prose">Check on a session from anywhere you can reach the router.</p>
+        <img class="on-dark" src="assets/shots/mobile-dark.webp" width="1170" height="2532" loading="lazy" alt="The router's dashboard at phone width." />
+        <img class="on-light" src="assets/shots/mobile-light.webp" width="1170" height="2532" loading="lazy" alt="The router's dashboard at phone width." />
       </div>
       <div class="panel">
         <h3>Scoped keys</h3>
@@ -1056,8 +1050,12 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
         <p class="prose">Same id, same conversation. Senders keep working.</p>
       </div>
       <div class="panel">
-        <h3>Grouped by project</h3>
-        <p class="prose">Filed under the enclosing git repo. Nothing to create.</p>
+        <h3>Dashboard</h3>
+        <p class="prose">Every session, grouped by repo, with live status.</p>
+      </div>
+      <div class="panel">
+        <h3>Web UI PIN</h3>
+        <p class="prose">A second factor over the browser. Locks when idle.</p>
       </div>
       <div class="panel">
         <h3>Agent-agnostic core</h3>
@@ -1217,6 +1215,29 @@ agent-session-router --port 4500</code></pre>
 </footer>
 
 <script>
+// Gallery: four views of the app, each in a light and a dark capture; the
+// page's own theme decides which of the pair shows.
+(function () {
+  var alts = {
+    dashboard: "The router's dashboard: active sessions grouped by project, with live status.",
+    session: "A session's overview: its webhook endpoint, a test-event composer and details.",
+    activity: "A session's activity: a CI failure arriving, and the agent's reply beneath it.",
+    terminal: "A session's live terminal, attached from the browser."
+  };
+  var dark = document.getElementById('shot-dark');
+  var light = document.getElementById('shot-light');
+  var tabs = document.querySelectorAll('.tabs [data-shot]');
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var name = tab.getAttribute('data-shot');
+      dark.src = 'assets/shots/' + name + '-dark.webp';
+      light.src = 'assets/shots/' + name + '-light.webp';
+      dark.alt = light.alt = alts[name];
+      tabs.forEach(function (t) { t.setAttribute('aria-selected', String(t === tab)); });
+    });
+  });
+})();
+
 // Theme: honour the OS until the visitor overrides it, then remember that.
 (function () {
   var saved = null;

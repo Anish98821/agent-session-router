@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/docs/assets/webui-poster.jpg" alt="The web UI: sessions grouped by project, a live terminal and the event timeline" width="820" />
+  <img src="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/docs/assets/shots/dashboard-light.webp" alt="The web UI dashboard: sessions grouped by project, with live status" width="820" />
 </p>
 
 An agent-agnostic webhook router: external systems (CI, monitoring alerts, chat
