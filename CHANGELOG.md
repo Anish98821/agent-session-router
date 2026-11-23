@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **Archive.** Stopped and errored sessions move out of the rail into their own page, and leave it again when resumed.
 - **First-run guidance.** With no sessions, the main view explains the create / copy endpoint / POST loop and offers a New session button.
 - **Version in the sidebar**, linked to that release's notes.
-- **New typeface.** Geist Sans for the interface, Geist Mono only for ids, paths, ports and the terminal.
+- **New typefaces.** Sora for the interface, Geist Mono only for ids, paths, ports and the terminal, and the wordmark in Grenze to match the site.
 
 ### Changed
 
