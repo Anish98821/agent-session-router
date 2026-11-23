@@ -67,7 +67,7 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
-      fontFamily: "'IBM Plex Mono', ui-monospace, Consolas, monospace",
+      fontFamily: "'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace",
       fontSize: 12,
       theme: themeFromTokens(),
       scrollback: 5000,

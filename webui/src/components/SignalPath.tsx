@@ -54,7 +54,7 @@ export function SignalPath({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-x-1 gap-y-2 rounded-md border border-border bg-card px-3 py-2.5"
+      className="flex flex-wrap items-center gap-x-1 gap-y-2 rounded-md border border-border bg-card px-3 py-2.5 font-mono text-[13px]"
       aria-label="Signal path"
     >
       {hops.map((hop, i) => (

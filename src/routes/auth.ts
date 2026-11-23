@@ -87,9 +87,10 @@ const LOGIN_PAGE = `<!doctype html>
 <style>
   :root { color-scheme: dark light; }
   body { min-height:100dvh; margin:0; display:grid; place-items:center;
-         font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
-         background:#0b0c0e; color:#e7e9ea; padding:1rem; }
-  @media (prefers-color-scheme: light) { body { background:#fafafa; color:#16181a; } }
+         font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+         -webkit-font-smoothing:antialiased;
+         background:#0a0c10; color:#e8ecf2; padding:1rem; }
+  @media (prefers-color-scheme: light) { body { background:#fbfcfd; color:#0f141a; } }
   form { width:min(22rem,100%); display:grid; gap:.75rem; justify-items:stretch; }
   /* The mark, served from /brand — which is mounted AHEAD of the auth gate
      precisely so this page can load it without a credential. Two files rather
@@ -100,12 +101,12 @@ const LOGIN_PAGE = `<!doctype html>
     .on-dark { display:none; }
     .on-light { display:block; }
   }
-  h1 { font-size:.75rem; letter-spacing:.12em; text-transform:uppercase; opacity:.6; margin:0; font-weight:500;
+  h1 { font-size:.95rem; letter-spacing:-.01em; margin:0 0 .5rem; font-weight:600;
        text-align:center; }
   input,button { font:inherit; padding:.6rem .7rem; border-radius:.4rem;
                  border:1px solid color-mix(in srgb, currentColor 22%, transparent);
                  background:transparent; color:inherit; }
-  button { background:currentColor; border-color:currentColor; cursor:pointer; }
+  button { background:currentColor; border-color:currentColor; cursor:pointer; font-weight:500; }
   button span { filter:invert(1); }
   p { margin:0; min-height:1.2em; font-size:.8rem; color:#f87171; }
 </style></head>

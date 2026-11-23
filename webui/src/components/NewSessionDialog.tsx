@@ -145,7 +145,7 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
                   disabled={creating}
                   value={workDir}
                   onChange={(e) => setWorkDir(e.target.value)}
-                  className="text-xs"
+                  className="font-mono text-xs"
                 />
                 <Button
                   type="button"

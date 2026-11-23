@@ -1,16 +1,17 @@
 /* Fonts are bundled, never fetched from a CDN — this is a localhost tool that
-   has to work with no network. Latin subsets only, and only the weights the
-   design actually uses (measured: 92 kB total woff2, latin only). */
-@import '@fontsource/ibm-plex-mono/latin-400.css';
-@import '@fontsource/ibm-plex-mono/latin-500.css';
-@import '@fontsource/ibm-plex-mono/latin-600.css';
-/* Static latin-only, NOT the variable build: @fontsource-variable ships a
-   single wght.css covering every subset, which dragged 85 kB of Cyrillic into
-   the bundle. Browsers wouldn't download it (unicode-range keeps it lazy) but
-   it still shipped in the npm tarball. Sans is only the prose voice here, so
-   two static weights are plenty. */
-@import '@fontsource/ibm-plex-sans/latin-400.css';
-@import '@fontsource/ibm-plex-sans/latin-500.css';
+   has to work with no network. Latin subsets only, static weights only (the
+   variable builds ship every subset in one file), and only the weights the
+   design actually uses.
+
+   Geist, not IBM Plex. Plex Mono as the interface's default voice read as a
+   terminal, not a product — muddy at 12–14px, and every label, button and
+   heading in a monospace face. Sans is now the default; mono is reserved for
+   values that are code: ids, paths, ports, endpoints, the terminal. */
+@import '@fontsource/geist-sans/latin-400.css';
+@import '@fontsource/geist-sans/latin-500.css';
+@import '@fontsource/geist-sans/latin-600.css';
+@import '@fontsource/geist-mono/latin-400.css';
+@import '@fontsource/geist-mono/latin-500.css';
 
 @import 'tailwindcss';
 @import 'tw-animate-css';
@@ -117,11 +118,11 @@
   --color-signal-error: var(--signal-error);
   --color-signal-stopped: var(--signal-stopped);
 
-  /* Two voices. Mono is the interface's DEFAULT — ids, ports, paths, pids,
-     timestamps, status, buttons, labels. Sans is reserved for prose: help
-     text, empty states, descriptions. */
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  /* Two voices. Sans is the interface's DEFAULT — headings, nav, buttons,
+     labels, prose. Mono is for values that are code: ids, ports, paths, pids,
+     endpoints, request bodies, the terminal. */
+  --font-mono: 'Geist Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --font-sans: 'Geist Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
@@ -135,10 +136,19 @@
 
   body {
     @apply bg-background text-foreground;
-    /* The instrument voice is the default; prose opts in with font-sans. */
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
     font-feature-settings: 'tnum' 1; /* numbers align in tables and timestamps */
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Code is always mono, wherever it appears. */
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
   }
 
   /* Never remove focus rings — replace them. The rail, palette and picker are
@@ -194,8 +204,8 @@
 }
 
 @utility label-eyebrow {
-  /* Uppercase micro-label used for section headings across the instrument. */
-  @apply font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
+  /* Uppercase micro-label used for section headings. */
+  @apply font-sans text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground;
 }
 
 @utility figure-display {

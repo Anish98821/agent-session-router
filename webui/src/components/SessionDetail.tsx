@@ -309,7 +309,7 @@ export function SessionDetail({
                 of a path is the part that identifies it, so the start is what
                 gets elided; the full value is on hover. */}
             <p
-              className="mt-0.5 truncate text-xs text-muted-foreground"
+              className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
               title={record.workDir}
             >
               {truncateMiddle(record.workDir, 72)}
@@ -403,7 +403,7 @@ export function SessionDetail({
                 id="endpoint"
                 readOnly
                 value={webhookUrl}
-                className="h-8 text-xs"
+                className="h-8 font-mono text-xs"
                 onFocus={(e) => e.currentTarget.select()}
               />
               <Button
@@ -470,7 +470,7 @@ export function SessionDetail({
               </MetaRow>
               <MetaRow label="Agent">{record.agentType}</MetaRow>
               <MetaRow label="Status">{record.status}</MetaRow>
-              {pid !== undefined && <MetaRow label="PID">{pid}</MetaRow>}
+              {pid !== undefined && <MetaRow label="PID"><code className="text-xs">{pid}</code></MetaRow>}
               {/* Readable local time, with the exact ISO value one hover away —
                   a raw timestamp is precise but nobody parses it at a glance. */}
               <MetaRow label="Created">
