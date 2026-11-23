@@ -1,18 +1,26 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-on-dark.png" />
-    <img src="docs/assets/banner-on-light.png" alt="agent session router" width="420" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/docs/assets/banner-on-dark.png" />
+    <img src="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/docs/assets/banner-on-light.png" alt="agent session router" width="420" />
   </picture>
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-session-router"><img src="https://img.shields.io/npm/v/agent-session-router?color=06b5e1&labelColor=222" alt="npm" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-555?labelColor=222" alt="MIT" /></a>
+  <a href="https://github.com/Anish98821/agent-session-router/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-555?labelColor=222" alt="MIT" /></a>
+  <a href="https://github.com/Anish98821/agent-session-router/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Anish98821/agent-session-router/ci.yml?label=ci&labelColor=222" alt="CI" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D20-555?labelColor=222" alt="Node 20+" /></a>
 </p>
 
 <p align="center">
-  <a href="https://anish98821.github.io/agent-session-router/"><strong>anish98821.github.io/agent-session-router</strong></a>
+  <a href="https://asr.anishu.dev"><strong>Website</strong></a> ·
+  <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/architecture.md">Architecture</a> ·
+  <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/adapters.md">Adapters</a> ·
+  <a href="https://github.com/Anish98821/agent-session-router/blob/main/CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Anish98821/agent-session-router/main/docs/assets/webui-poster.jpg" alt="The web UI: sessions grouped by project, a live terminal and the event timeline" width="820" />
 </p>
 
 An agent-agnostic webhook router: external systems (CI, monitoring alerts, chat

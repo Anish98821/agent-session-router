@@ -4,6 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## Unreleased
 
+### Added
+
+- **Session names.** Give a session a name when you create it, or rename it later from its header. The rail, the command palette and the browser tab all use it.
+- **Cross-project dashboard.** Every session the router holds, grouped by project, with live counts per status.
+- **Project scoping.** The sidebar can be narrowed to one project, and the command palette jumps between projects.
+- **Archive.** Stopped and errored sessions move out of the rail into their own page, and leave it again when resumed.
+- **First-run guidance.** With no sessions, the main view explains the create / copy endpoint / POST loop and offers a New session button.
+- **Version in the sidebar**, linked to that release's notes.
+
+### Changed
+
+- **Navigation lives in one sidebar.** The desktop topbar is gone; brand, nav, sessions and account controls share the left column.
+- **One page frame.** Dashboard, Archive and Settings share a title, description and column width, and Settings no longer has a separate back link.
+- **Paths stay on one line.** A session's working directory is elided in the middle instead of wrapping mid-segment.
+- **Landing page modernised** with a web UI video and a features grid, keeping the original palette and type.
+
+### Fixed
+
+- **The `claude` binary is resolved by the router** instead of trusting a bare name. On Windows, every new session failed to start with `File not found` once Claude Code v2.1.223 stopped shipping an extensionless `claude` shim.
+- **Terminal key labels** are spelled out instead of notated.
+
 ## 0.1.0 — 2026-08-03
 
 First release.
