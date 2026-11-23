@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Added
 
+- **Favicon** for the web UI and sign-in page, light and dark variants of the mark, matching the site.
 - **Session names.** Give a session a name when you create it, or rename it later from its header. The rail, the command palette and the browser tab all use it.
 - **Cross-project dashboard.** Every session the router holds, grouped by project, with live counts per status.
 - **Project scoping.** The sidebar can be narrowed to one project, and the command palette jumps between projects.

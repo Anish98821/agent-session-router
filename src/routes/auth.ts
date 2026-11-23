@@ -84,6 +84,8 @@ const LOGIN_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>agent-session-router — sign in</title>
+<link rel="icon" type="image/png" href="/brand/icon-on-light.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" href="/brand/icon-on-dark.png" media="(prefers-color-scheme: dark)">
 <style>
   :root { color-scheme: dark light; }
   body { min-height:100dvh; margin:0; display:grid; place-items:center;
