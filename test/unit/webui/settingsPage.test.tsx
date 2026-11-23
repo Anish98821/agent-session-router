@@ -92,6 +92,7 @@ describe('SettingsPage', () => {
   it('keeps the created key visible after the parent re-renders', async () => {
     render(<Host />);
 
+    fireEvent.click(await screen.findByRole('button', { name: /new key/i }));
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: 'github-actions' },
     });
@@ -107,6 +108,7 @@ describe('SettingsPage', () => {
   it('copies to the clipboard immediately on creation', async () => {
     render(<Host />);
 
+    fireEvent.click(await screen.findByRole('button', { name: /new key/i }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'ci' } });
     fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
@@ -120,6 +122,16 @@ describe('SettingsPage', () => {
     render(<Host />);
     const button = await screen.findByRole('button', { name: /cannot revoke laptop-browser/i });
     expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('creates keys and sets the PIN in dialogs, not inline forms', async () => {
+    render(<Host />);
+    await screen.findByRole('button', { name: /new key/i });
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.queryByLabelText(/pin/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /set pin/i }));
+    expect(await screen.findByRole('dialog', { name: /set pin/i })).toBeTruthy();
   });
 
   it('is titled like every other sidebar destination, with no back link', async () => {
