@@ -24,7 +24,7 @@
    COLOR
    Two saturated hues, each with one job. Signal colors mean session state
    and nothing else. Brand blue means "the primary action" (and focus) in the
-   light theme; dark keeps a near-white primary. Everything else — chrome,
+   both themes. Everything else — chrome,
    borders, text — is greyscale, which is what keeps status readable at a
    glance. Don't add a third hue.
    ───────────────────────────────────────────────────────────────────────── */
@@ -81,8 +81,10 @@
   --card-foreground: #e8ecf2;
   --popover: #13171f;
   --popover-foreground: #e8ecf2;
-  --primary: #f5f7fa;
-  --primary-foreground: #0a0c10;
+  /* Same brand cyan as light, so the primary action is one colour in both
+     themes. */
+  --primary: #06b5e1;
+  --primary-foreground: #ffffff;
   --secondary: #1a1f29;
   --secondary-foreground: #e8ecf2;
   --muted: #1a1f29;
@@ -93,7 +95,7 @@
   --destructive-foreground: #0a0c10;
   --border: #212936;
   --input: #212936;
-  --ring: #8b94a5;
+  --ring: #06b5e1;
 
   --signal-running: #5eead4;
   --signal-starting: #f5b944;

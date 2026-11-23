@@ -19,7 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ### Changed
 
 - **The dashboard is the landing view**, first in the sidebar, at `/`. The sessions view moves to `/session` (`/sessions` is the REST API); the old `/dashboard` address redirects.
-- **Light theme by default**, with the mark's brand cyan (#06b5e1) as the primary action color. Dark keeps its near-white primary. A theme is only remembered once you toggle it.
+- **Light theme by default**, with the mark's brand cyan (#06b5e1) as the primary action color in both themes. A theme is only remembered once you toggle it.
 - **Navigation lives in one sidebar.** The desktop topbar is gone; brand, nav, sessions and account controls share the left column.
 - **One page frame.** Dashboard, Archive and Settings share a title, description and column width, and Settings no longer has a separate back link.
 - **Paths stay on one line.** A session's working directory is elided in the middle instead of wrapping mid-segment.
