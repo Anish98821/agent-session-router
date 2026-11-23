@@ -23,7 +23,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    COLOR
    Two saturated hues, each with one job. Signal colors mean session state
-   and nothing else. Brand blue means "the primary action" (and focus) in the
+   and nothing else. Brand blue means "the primary action" (and focus) in
    both themes. Everything else — chrome,
    borders, text — is greyscale, which is what keeps status readable at a
    glance. Don't add a third hue.
