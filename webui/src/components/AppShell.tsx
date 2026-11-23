@@ -11,33 +11,30 @@ import {
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Brand, BrandMark, Wordmark } from '@/components/Brand';
+import { BrandMark, Wordmark } from '@/components/Brand';
 import { logout } from '@/api';
 import { ROUTES, useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-/** Nav is described as data so a new destination is one entry, not new markup —
- * the same reasoning that keeps the command palette's actions in a list. */
+/** Sidebar nav. Dashboard and Settings live in the header as icons. */
 const NAV = [
-  { to: ROUTES.dashboard, label: 'Dashboard', icon: LayoutGrid },
   { to: ROUTES.sessions, label: 'Sessions', icon: Layers },
   { to: ROUTES.archive, label: 'Archive', icon: Archive },
+] as const;
+
+const HEADER_NAV = [
+  { to: ROUTES.dashboard, label: 'Dashboard', icon: LayoutGrid },
   { to: ROUTES.settings, label: 'Settings', icon: Settings },
 ] as const;
 
-/** The chassis: a full-height left sidebar plus the detail pane.
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** The chassis: a full-width header (brand, search, Dashboard and Settings),
+ * a left sidebar (new session, nav, session list) and the detail pane.
  *
- * Deliberately owns NO data fetching — it takes the session rail and the detail
- * as slots. That separation is what lets the remote/hosted phase wrap this in
- * an unauthenticated state later without untangling chrome from data loading,
- * and it keeps the layout testable on its own.
- *
- * **There is no desktop topbar.** Navigation, the brand, the session list and
- * the account controls all live in the one sidebar, which is what makes this
- * read like an ordinary SaaS console rather than a tool with two competing
- * chromes. The topbar that remains is `md:hidden` and exists only to carry the
- * drawer toggle on a phone, where the sidebar is an overlay.
+ * Owns no data fetching: the rail and the detail come in as slots, which keeps
+ * the layout testable on its own.
  */
 export function AppShell({
   rail,
@@ -65,27 +62,59 @@ export function AppShell({
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* Phone-only. On desktop every one of these controls lives in the
-          sidebar, which is always on screen. */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 md:hidden">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button
           variant="ghost"
           size="icon"
-          className="size-8 shrink-0"
+          className="size-8 shrink-0 md:hidden"
           onClick={onToggleRail}
           aria-label={railOpen ? 'Hide sessions' : 'Show sessions'}
         >
           <Menu className="size-4" />
         </Button>
-        <Brand className="flex-1" />
-        <Button
-          size="sm"
-          className="size-8 shrink-0 px-0"
-          onClick={onNewSession}
-          aria-label="New session"
-        >
-          <Plus className="size-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-2 md:w-[14.5rem]">
+          <BrandMark className="size-6" />
+          <Wordmark className="max-sm:hidden" />
+        </div>
+
+        <div className="flex min-w-0 flex-1 justify-center">
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            aria-label="Search (Command K)"
+            className={cn(
+              'flex h-8 w-full max-w-md items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5',
+              'text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            )}
+          >
+            <Search className="size-3.5 shrink-0" />
+            <span className="flex-1 truncate text-left">Search</span>
+            <kbd className="rounded border border-border bg-background px-1.5 py-px font-mono text-[10px] max-sm:hidden">
+              {IS_MAC ? '⌘K' : 'Ctrl K'}
+            </kbd>
+          </button>
+        </div>
+
+        <nav aria-label="Header" className="flex shrink-0 items-center gap-0.5">
+          {HEADER_NAV.map((item) => (
+            <IconLink
+              key={item.to}
+              to={item.to}
+              label={item.label}
+              icon={item.icon}
+              active={item.to === '/' ? route === '/' : route.startsWith(item.to)}
+            />
+          ))}
+          <Button
+            size="icon"
+            className="ml-1 size-8 shrink-0 md:hidden"
+            onClick={onNewSession}
+            aria-label="New session"
+          >
+            <Plus className="size-3.5" />
+          </Button>
+        </nav>
       </header>
 
       <div className="relative flex min-h-0 flex-1">
@@ -99,28 +128,10 @@ export function AppShell({
             railOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
           )}
         >
-          {/* Brand sits at the head of the sidebar on desktop; on a phone the
-              topbar above already carries it, so showing it twice in the open
-              drawer would be noise. */}
-          <div className="hidden h-12 shrink-0 items-center gap-2 border-b border-border px-3 md:flex">
-            <BrandMark className="size-6" />
-            <Wordmark />
-          </div>
-
-          <div className="hidden shrink-0 gap-1.5 p-2 md:flex">
+          <div className="hidden shrink-0 p-2 md:flex">
             <Button size="sm" className="h-8 flex-1 gap-1.5" onClick={onNewSession}>
               <Plus className="size-3.5" />
               <span>New session</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              className="size-8 shrink-0 text-muted-foreground"
-              onClick={onOpenPalette}
-              aria-label="Search (Command K)"
-              title="Search  ⌘K"
-            >
-              <Search className="size-3.5" />
             </Button>
           </div>
 
@@ -132,11 +143,7 @@ export function AppShell({
                     to={item.to}
                     label={item.label}
                     icon={item.icon}
-                    active={
-                      // '/' is the dashboard and must not light up for every
-                      // route, since every path starts with it.
-                      item.to === '/' ? route === '/' : route.startsWith(item.to)
-                    }
+                    active={route.startsWith(item.to)}
                     onNavigate={onToggleRail}
                     railOpen={railOpen}
                   />
@@ -242,6 +249,37 @@ function NavLink({
     >
       <Icon className="size-4 shrink-0" />
       <span className="truncate">{label}</span>
+    </a>
+  );
+}
+
+/** An icon-only header link; the label is its accessible name and tooltip. */
+function IconLink({
+  to,
+  label,
+  icon: Icon,
+  active,
+}: {
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  active: boolean;
+}) {
+  const link = useLinkProps(to);
+  return (
+    <a
+      {...link}
+      aria-label={label}
+      title={label}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'flex size-8 items-center justify-center rounded-md transition-colors',
+        active
+          ? 'bg-accent text-foreground'
+          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+      )}
+    >
+      <Icon className="size-4" />
     </a>
   );
 }
