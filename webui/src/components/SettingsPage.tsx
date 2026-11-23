@@ -176,8 +176,6 @@ export function SettingsPage({
                             )}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <code>asr_{key.id}…</code>
-                            <span aria-hidden>·</span>
                             <span>created {formatRelative(key.createdAt)}</span>
                             <span aria-hidden>·</span>
                             <span>
