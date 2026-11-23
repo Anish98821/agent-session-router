@@ -12,28 +12,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **Session names.** Give a session a name when you create it, or rename it later from its header. The rail, the command palette and the browser tab all use it.
 - **Cross-project dashboard.** Every session the router holds, grouped by project, with live counts per status.
 - **Project scoping.** The sidebar can be narrowed to one project, and the command palette jumps between projects.
-- **Archive.** Stopped and errored sessions move out of the rail into their own page, and leave it again when resumed.
+- **Sessions have addresses.** `/session/<id>` survives a refresh, works with Back, and can be opened in a new tab. A link to a removed session says so.
+- **Security switches in Settings.** Requiring a key and the web UI PIN are each a switch; turning either off, or revoking a key, asks first and spells out what changes.
 - **First-run state.** With no sessions, the main view offers a New session button.
-- **Version in the sidebar**, linked to that release's notes.
+- **Version in the sidebar footer**, linked to that release's notes.
 - **New typefaces.** Sora for the interface, Geist Mono only for ids, paths, ports and the terminal, and the wordmark in Grenze to match the site.
 
 ### Changed
 
-- **Quieter copy everywhere.** Page subtitles, helper paragraphs and keyboard hints are gone; empty states are an icon and a few words ("No activity yet", "Archive is empty"); confirmation dialogs say what happens in one line.
+- **Quieter copy everywhere.** Page subtitles, helper paragraphs and keyboard hints are gone; empty states are an icon and a few words ("No activity yet"); confirmation dialogs say what happens in one line.
 - **The signal-path strip is gone.** Two of its four stops were fixed text; the channel port and agent PID now sit in Details, which says "not bound" / "no process" when they're missing.
-- **Claude's mark** in place of the "claude" text label in the sidebar, dashboard and archive.
+- **Claude's mark** in place of the "claude" text label in the sidebar and dashboard.
 - **Running is green** (was teal, which sat too close to the brand cyan).
-- **The dashboard is the landing view**, first in the sidebar, at `/`. The sessions view moves to `/session` (`/sessions` is the REST API); the old `/dashboard` address redirects.
+- **The dashboard is the landing view**, at `/`. The old `/dashboard` address and other unknown paths redirect there.
 - **Light theme by default**, with the mark's brand cyan (#06b5e1) as the primary action color in both themes. A theme is only remembered once you toggle it.
-- **Navigation lives in one sidebar.** The desktop topbar is gone; brand, nav, sessions and account controls share the left column.
-- **One page frame.** Dashboard, Archive and Settings share a title, description and column width, and Settings no longer has a separate back link.
+- **A header and a quieter sidebar.** The header carries the wordmark, a search bar for the command palette, the dashboard and the theme toggle. The sidebar is New session, the session list, and Settings, version and sign-out in the footer.
+- **No separate archive.** Finished sessions past the newest three expand in place under "Recently stopped"; `/archive` redirects to the dashboard.
+- **Settings redesigned.** Sections for API keys and the web UI PIN; creating a key and setting a PIN happen in dialogs, and a new key is revealed once in the same dialog.
+- **Native form controls replaced.** Dropdowns, the checkbox, switches and the PIN field are shadcn components, and everything clickable shows a pointer.
+- **One page frame.** Dashboard and Settings share a title and column width, and Settings no longer has a separate back link.
 - **Paths stay on one line.** A session's working directory is elided in the middle instead of wrapping mid-segment.
-- **Landing page modernised** with a web UI video and a features grid, keeping the original palette and type.
+- **Landing page refreshed** with the app's typefaces, a tabbed screenshot gallery in light and dark, and a features grid. Screenshots are reproducible with `scripts/docs-shots`.
 
 ### Fixed
 
 - **The `claude` binary is resolved by the router** instead of trusting a bare name. On Windows, every new session failed to start with `File not found` once Claude Code v2.1.223 stopped shipping an extensionless `claude` shim.
 - **Terminal key labels** are spelled out instead of notated.
+- **The command palette is one surface.** It no longer sits as a card inside a padded frame of another colour, and its close button no longer straddles the two.
+- **The wordmark's descenders** are no longer clipped.
 
 ## 0.1.0 — 2026-08-03
 
