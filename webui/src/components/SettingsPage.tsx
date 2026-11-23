@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, KeyRound, Loader2, Lock, Plus, Trash2 } from 'lucide-react';
+import { Check, Copy, KeyRound, Loader2, Lock, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { authStatus, clearPin, clearToken, createKey, listKeys, revokeKey, setPin } from '@/api';
 import type { ApiKey, AuthStatus, KeyScope } from '@/api';
@@ -25,6 +25,7 @@ import { Page, PageHeader } from '@/components/Page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -121,17 +122,31 @@ export function SettingsPage({
 
       <div className="divide-y divide-border">
         <Section title="API keys">
-          {envManaged ? (
-            <Card>
-              <p className="px-4 py-3.5 text-sm text-muted-foreground">
-                Managed by <code className="text-foreground">ROUTER_AUTH_TOKEN</code>.
-              </p>
-            </Card>
-          ) : (
-            <>
-              <Card>
+          <Card>
+            <ToggleRow
+              icon={ShieldCheck}
+              title="Require a key"
+              detail={
+                envManaged ? (
+                  <>
+                    Managed by <code>ROUTER_AUTH_TOKEN</code>
+                  </>
+                ) : status?.required ? (
+                  'Every request needs a key'
+                ) : (
+                  'Anyone on this machine has full access'
+                )
+              }
+              warn={status !== null && !status.required}
+              checked={!!status?.required}
+              disabled={busy || envManaged || status === null}
+              // On: the first key is what switches auth on. Off: confirm first.
+              onCheckedChange={(on) => (on ? setCreateOpen(true) : setConfirmClear(true))}
+            />
+            {status?.required && !envManaged && (
+              <>
                 <CardHead
-                  title={status?.required ? `${keys.length} key${keys.length === 1 ? '' : 's'}` : 'Off'}
+                  title={`${keys.length} key${keys.length === 1 ? '' : 's'}`}
                   action={
                     <Button size="sm" className="h-8 gap-1.5" onClick={() => setCreateOpen(true)}>
                       <Plus className="size-3.5" />
@@ -139,114 +154,79 @@ export function SettingsPage({
                     </Button>
                   }
                 />
-                {status?.required ? (
-                  <ul className="divide-y divide-border">
-                    {keys.map((key) => {
-                      const isCurrent = key.id === currentKeyId;
-                      const isLastAdmin = key.scope === 'admin' && adminCount === 1;
-                      return (
-                        <li key={key.id} className="flex items-center gap-3 px-4 py-3">
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                            <KeyRound className="size-3.5" />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-sm font-medium">{key.name}</span>
-                              <span className="shrink-0 rounded border border-border px-1.5 text-[10px] text-muted-foreground">
-                                {SCOPES[key.scope].label}
+                <ul className="divide-y divide-border">
+                  {keys.map((key) => {
+                    const isCurrent = key.id === currentKeyId;
+                    const isLastAdmin = key.scope === 'admin' && adminCount === 1;
+                    return (
+                      <li key={key.id} className="flex items-center gap-3 px-4 py-3">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                          <KeyRound className="size-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium">{key.name}</span>
+                            <span className="shrink-0 rounded border border-border px-1.5 text-[10px] text-muted-foreground">
+                              {SCOPES[key.scope].label}
+                            </span>
+                            {isCurrent && (
+                              <span className="shrink-0 rounded bg-primary/10 px-1.5 text-[10px] text-primary">
+                                This browser
                               </span>
-                              {isCurrent && (
-                                <span className="shrink-0 rounded bg-primary/10 px-1.5 text-[10px] text-primary">
-                                  This browser
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <code>asr_{key.id}…</code>
-                              <span aria-hidden>·</span>
-                              <span>created {formatRelative(key.createdAt)}</span>
-                              <span aria-hidden>·</span>
-                              <span>
-                                {key.lastUsedAt ? `used ${formatRelative(key.lastUsedAt)}` : 'never used'}
-                              </span>
-                            </div>
+                            )}
                           </div>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                            disabled={busy || isLastAdmin}
-                            onClick={() => setPendingRevoke(key)}
-                            aria-label={
-                              isLastAdmin
-                                ? `Cannot revoke ${key.name} — it is the last admin key`
-                                : `Revoke ${key.name}`
-                            }
-                            title={isLastAdmin ? 'Create another admin key first' : 'Revoke'}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p className="px-4 py-3.5 text-sm text-muted-foreground">
-                    No key set — anyone on this machine has full access.
-                  </p>
-                )}
-              </Card>
-              {status?.required && (
-                <div className="mt-3 flex justify-end">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-muted-foreground hover:text-destructive"
-                    disabled={busy}
-                    onClick={() => setConfirmClear(true)}
-                  >
-                    Turn off authentication
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <code>asr_{key.id}…</code>
+                            <span aria-hidden>·</span>
+                            <span>created {formatRelative(key.createdAt)}</span>
+                            <span aria-hidden>·</span>
+                            <span>
+                              {key.lastUsedAt ? `used ${formatRelative(key.lastUsedAt)}` : 'never used'}
+                            </span>
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                          disabled={busy || isLastAdmin}
+                          onClick={() => setPendingRevoke(key)}
+                          aria-label={
+                            isLastAdmin
+                              ? `Cannot revoke ${key.name} — it is the last admin key`
+                              : `Revoke ${key.name}`
+                          }
+                          title={isLastAdmin ? 'Create another admin key first' : 'Revoke'}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </Card>
         </Section>
 
         {/* A second factor over this browser, not a credential: it never
             applies to bearer-token API calls, so webhook senders keep working. */}
         <Section title="Web UI PIN">
           <Card>
-            <div className="flex items-center gap-3 px-4 py-3.5 max-sm:flex-wrap">
-              <span
-                className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-md',
-                  status?.pinRequired ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
-                )}
-              >
-                <Lock className="size-3.5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{status?.pinRequired ? 'On' : 'Off'}</p>
-                <p className="text-[11px] text-muted-foreground">Locks after 30 minutes idle</p>
-              </div>
-              <div className="flex shrink-0 gap-1.5">
-                {status?.pinRequired && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-muted-foreground hover:text-destructive"
-                    disabled={busy}
-                    onClick={() => setConfirmClearPin(true)}
-                  >
-                    Remove
-                  </Button>
-                )}
+            <ToggleRow
+              icon={Lock}
+              title="Require PIN"
+              detail="Locks after 30 minutes idle"
+              checked={!!status?.pinRequired}
+              disabled={busy || status === null}
+              onCheckedChange={(on) => (on ? setPinOpen(true) : setConfirmClearPin(true))}
+            >
+              {status?.pinRequired && (
                 <Button variant="outline" size="sm" className="h-8" disabled={busy} onClick={() => setPinOpen(true)}>
-                  {status?.pinRequired ? 'Change PIN' : 'Set PIN'}
+                  Change PIN
                 </Button>
-              </div>
-            </div>
+              )}
+            </ToggleRow>
           </Card>
         </Section>
       </div>
@@ -271,38 +251,41 @@ export function SettingsPage({
         }}
       />
 
-      <Confirm
+      <Danger
         open={confirmClearPin}
         onOpenChange={setConfirmClearPin}
-        title="Remove the web UI PIN?"
-        description="The UI will no longer lock when idle."
-        cancel="Keep the PIN"
-        action="Remove PIN"
-        onConfirm={() => void run(clearPin, 'PIN removed').then(() => setConfirmClearPin(false))}
+        title="Turn off the PIN?"
+        points={['The web UI stops locking when idle.', 'Anyone at a signed-in browser gets straight in.']}
+        cancel="Keep it on"
+        action="Turn off PIN"
+        onConfirm={() => void run(clearPin, 'PIN turned off').then(() => setConfirmClearPin(false))}
       />
 
-      <Confirm
+      <Danger
         open={pendingRevoke !== null}
         onOpenChange={(next) => !next && setPendingRevoke(null)}
         title={`Revoke “${pendingRevoke?.name ?? ''}”?`}
-        description={
-          pendingRevoke?.id === currentKeyId
-            ? 'This browser is signed in with it and will be signed out.'
-            : 'Anything using it stops working immediately.'
-        }
+        points={[
+          'Anything using it stops working immediately.',
+          ...(pendingRevoke?.id === currentKeyId ? ['This browser is signed in with it and will be signed out.'] : []),
+        ]}
         cancel="Keep it"
-        action="Revoke"
+        action="Revoke key"
         onConfirm={() => {
           const key = pendingRevoke;
           if (key) void run(() => revokeKey(key.id), `Key "${key.name}" revoked`).then(() => setPendingRevoke(null));
         }}
       />
 
-      <Confirm
+      <Danger
         open={confirmClear}
         onOpenChange={setConfirmClear}
         title="Turn off authentication?"
-        description="All keys are deleted and the router accepts any request."
+        points={[
+          `All ${keys.length} key${keys.length === 1 ? ' is' : 's are'} deleted. This can't be undone.`,
+          'Any request is accepted: sessions, terminals, files.',
+          'Behind a tunnel, that means anyone on the internet.',
+        ]}
         cancel="Keep it on"
         action="Turn off"
         onConfirm={() => void run(clearToken, 'Authentication turned off').then(() => setConfirmClear(false))}
@@ -327,18 +310,66 @@ function Card({ children }: { children: React.ReactNode }) {
 
 function CardHead({ title, action }: { title: string; action: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+    <div className="flex items-center justify-between gap-3 border-y border-border bg-muted/30 px-4 py-2.5">
       <span className="text-xs text-muted-foreground">{title}</span>
       {action}
     </div>
   );
 }
 
-function Confirm({
+/** A setting with a switch: icon, title, one line of detail, optional extras. */
+function ToggleRow({
+  icon: Icon,
+  title,
+  detail,
+  warn = false,
+  checked,
+  disabled,
+  onCheckedChange,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  detail: React.ReactNode;
+  /** Off in a way that leaves the router open: tint the detail. */
+  warn?: boolean;
+  checked: boolean;
+  disabled?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5 max-sm:flex-wrap">
+      <span
+        className={cn(
+          'flex size-8 shrink-0 items-center justify-center rounded-md',
+          checked ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
+        )}
+      >
+        <Icon className="size-3.5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{title}</p>
+        <p className={cn('text-[11px]', warn ? 'text-signal-error' : 'text-muted-foreground')}>{detail}</p>
+      </div>
+      {children}
+      <Switch
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+        aria-label={title}
+        className="shrink-0"
+      />
+    </div>
+  );
+}
+
+/** Confirmation for something that weakens security or can't be undone. */
+function Danger({
   open,
   onOpenChange,
   title,
-  description,
+  points,
   cancel,
   action,
   onConfirm,
@@ -346,20 +377,34 @@ function Confirm({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  points: string[];
   cancel: string;
   action: string;
   onConfirm: () => void;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
+      <AlertDialogContent className="sm:max-w-md">
+        <div className="flex items-start gap-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive ring-1 ring-destructive/20">
+            <TriangleAlert className="size-5" />
+          </span>
+          <AlertDialogHeader className="min-w-0 flex-1 gap-3 text-left">
+            <AlertDialogTitle className="pt-2">{title}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <ul className="space-y-1.5 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm text-foreground">
+                {points.map((p) => (
+                  <li key={p} className="flex gap-2">
+                    <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-destructive" />
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+        </div>
         <AlertDialogFooter>
-          <AlertDialogCancel>{cancel}</AlertDialogCancel>
+          <AlertDialogCancel autoFocus>{cancel}</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} className={destructive}>
             {action}
           </AlertDialogAction>

@@ -92,7 +92,8 @@ describe('SettingsPage', () => {
   it('keeps the created key visible after the parent re-renders', async () => {
     render(<Host />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /new key/i }));
+    // Auth starts off: switching it on is what opens the first-key dialog.
+    fireEvent.click(await screen.findByRole('switch', { name: /require a key/i }));
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: 'github-actions' },
     });
@@ -108,7 +109,8 @@ describe('SettingsPage', () => {
   it('copies to the clipboard immediately on creation', async () => {
     render(<Host />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /new key/i }));
+    // Auth starts off: switching it on is what opens the first-key dialog.
+    fireEvent.click(await screen.findByRole('switch', { name: /require a key/i }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'ci' } });
     fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
@@ -124,14 +126,24 @@ describe('SettingsPage', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('creates keys and sets the PIN in dialogs, not inline forms', async () => {
+  it('uses switches and dialogs, not inline forms', async () => {
     render(<Host />);
-    await screen.findByRole('button', { name: /new key/i });
+    await screen.findByRole('switch', { name: /require a key/i });
     expect(screen.queryByLabelText('Name')).toBeNull();
-    expect(screen.queryByLabelText(/pin/i)).toBeNull();
+    expect(screen.queryByLabelText('PIN')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /set pin/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /require pin/i }));
     expect(await screen.findByRole('dialog', { name: /set pin/i })).toBeTruthy();
+  });
+
+  it('asks before turning authentication off', async () => {
+    state.hasKeys = true;
+    render(<Host />);
+    const sw = await screen.findByRole('switch', { name: /require a key/i });
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(sw);
+    expect(await screen.findByRole('alertdialog', { name: /turn off authentication/i })).toBeTruthy();
+    expect(screen.getByText(/anyone on the internet/i)).toBeTruthy();
   });
 
   it('is titled like every other sidebar destination, with no back link', async () => {
