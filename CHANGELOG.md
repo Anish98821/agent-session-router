@@ -20,7 +20,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - **Quieter copy everywhere.** Page subtitles, helper paragraphs and keyboard hints are gone; empty states are an icon and a few words ("No activity yet", "Archive is empty"); confirmation dialogs say what happens in one line.
 - **The signal-path strip is gone.** Two of its four stops were fixed text; the channel port and agent PID now sit in Details, which says "not bound" / "no process" when they're missing.
-- **Claude's mark in the sidebar** in place of the "CLAUDE" text label.
+- **Claude's mark** in place of the "claude" text label in the sidebar, dashboard and archive.
 - **Running is green** (was teal, which sat too close to the brand cyan).
 - **The dashboard is the landing view**, first in the sidebar, at `/`. The sessions view moves to `/session` (`/sessions` is the REST API); the old `/dashboard` address redirects.
 - **Light theme by default**, with the mark's brand cyan (#06b5e1) as the primary action color in both themes. A theme is only remembered once you toggle it.

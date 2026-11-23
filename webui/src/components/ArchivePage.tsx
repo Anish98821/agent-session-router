@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Archive as ArchiveIcon, Search } from 'lucide-react';
 import type { SessionRecord } from '@/api';
+import { AgentIcon } from '@/components/AgentIcon';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
 import { Empty } from '@/components/Empty';
@@ -146,7 +147,7 @@ export function ArchivePage({
                               <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                                 <StatusDot status={session.status} showLabel />
                                 <span aria-hidden>·</span>
-                                <span className="truncate">{session.agentType}</span>
+                                <AgentIcon agentType={session.agentType} className="size-3" />
                               </span>
                             </span>
                             <span

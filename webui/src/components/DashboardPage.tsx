@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { SessionRecord, SessionStatus } from '@/api';
+import { AgentIcon } from '@/components/AgentIcon';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
 import { Empty } from '@/components/Empty';
@@ -276,8 +277,9 @@ function Station({ session, onSelect }: { session: SessionRecord; onSelect: () =
     >
       <span className="truncate text-sm font-medium">{sessionLabel(session)}</span>
       <StatusDot status={session.status} showLabel />
-      <span className="truncate text-[10px] text-muted-foreground">
-        {session.agentType} · {formatRelative(session.createdAt)}
+      <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+        <AgentIcon agentType={session.agentType} className="size-3" />
+        <span className="truncate">{formatRelative(session.createdAt)}</span>
       </span>
     </button>
   );
