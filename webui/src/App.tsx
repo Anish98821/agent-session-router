@@ -13,7 +13,7 @@ import { SessionRail } from '@/components/SessionRail';
 import { SettingsPage } from '@/components/SettingsPage';
 import { EmptyState } from '@/components/EmptyState';
 import { projectRootOf } from '@/lib/grouping';
-import { navigate, useRoute } from '@/lib/router';
+import { ROUTES, navigate, useRoute } from '@/lib/router';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
 import { usePoll } from '@/usePoll';
@@ -67,9 +67,15 @@ export function App() {
   const [locked, setLocked] = useState(false);
   const [selectedProject, setSelectedProject] = useSelectedProject();
   const route = useRoute();
-  const onSettings = route === '/settings';
-  const onDashboard = route === '/dashboard';
-  const onArchive = route === '/archive';
+  const onSettings = route === ROUTES.settings;
+  // The dashboard is the landing view. `/dashboard` was its address before
+  // that, so old bookmarks are redirected rather than broken.
+  const onDashboard = route === ROUTES.dashboard || route === '/dashboard';
+  const onArchive = route === ROUTES.archive;
+
+  useEffect(() => {
+    if (route === '/dashboard') navigate(ROUTES.dashboard, { replace: true });
+  }, [route]);
 
   // Fetched once: whether the router has a token configured at all, which
   // decides if a "Sign out" control would do anything. Settings pushes an
@@ -116,7 +122,7 @@ export function App() {
     (id: string) => {
       setSelectedId(id);
       setRailOpen(false);
-      navigate('/');
+      navigate(ROUTES.sessions);
       // A jump must never land on a row the rail is not showing. Selecting a
       // session from the dashboard or the palette can name one in a different
       // project than the rail is scoped to, which would leave the detail pane
@@ -133,13 +139,13 @@ export function App() {
   const newSessionAnywhere = useCallback(() => {
     setNewSessionDir(undefined);
     setNewSessionOpen(true);
-    navigate('/');
+    navigate(ROUTES.sessions);
   }, []);
 
   const newSessionIn = useCallback((projectRoot: string) => {
     setNewSessionDir(projectRoot);
     setNewSessionOpen(true);
-    navigate('/');
+    navigate(ROUTES.sessions);
     // On a phone the rail is an overlay drawer; leaving it up would cover the
     // dialog that just opened.
     setRailOpen(false);
@@ -151,7 +157,7 @@ export function App() {
   const selectProject = useCallback(
     (root: SelectedProject) => {
       setSelectedProject(root);
-      navigate('/');
+      navigate(ROUTES.sessions);
     },
     [setSelectedProject],
   );
@@ -178,7 +184,7 @@ export function App() {
             selectedProject={selectedProject}
             onSelectProject={setSelectedProject}
             onOpenArchive={() => {
-              navigate('/archive');
+              navigate(ROUTES.archive);
               setRailOpen(false);
             }}
           />
@@ -242,9 +248,9 @@ export function App() {
         onSelectSession={selectSession}
         onNewSession={newSessionAnywhere}
         onNewSessionIn={newSessionIn}
-        onOpenSettings={() => navigate('/settings')}
+        onOpenSettings={() => navigate(ROUTES.settings)}
         onSelectProject={selectProject}
-        onOpenDashboard={() => navigate('/dashboard')}
+        onOpenDashboard={() => navigate(ROUTES.dashboard)}
       />
 
       {/* Rendered over the app rather than replacing it: the lock can appear on

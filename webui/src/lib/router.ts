@@ -19,6 +19,15 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
+/** Where each top-level view lives. The sessions view cannot be `/sessions`:
+ * that path is the REST API, and a refresh there would return JSON. */
+export const ROUTES = {
+  dashboard: '/',
+  sessions: '/session',
+  archive: '/archive',
+  settings: '/settings',
+} as const;
+
 export function navigate(to: string, options: { replace?: boolean } = {}): void {
   if (to === window.location.pathname) return;
   if (options.replace) window.history.replaceState(null, '', to);

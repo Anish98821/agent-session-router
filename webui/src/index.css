@@ -21,12 +21,12 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ─────────────────────────────────────────────────────────────────────────
-   THE ONE RULE
-   Saturated color means exactly one thing in this interface: session state.
-   Chrome, buttons, borders and text are greyscale; primary actions are
-   near-white on dark (and near-black on light), never a brand hue.
-   If you are about to add a colored button, don't — you will quietly break
-   the system that makes status readable at a glance.
+   COLOR
+   Two saturated hues, each with one job. Signal colors mean session state
+   and nothing else. Brand blue means "the primary action" (and focus) in the
+   light theme; dark keeps a near-white primary. Everything else — chrome,
+   borders, text — is greyscale, which is what keeps status readable at a
+   glance. Don't add a third hue.
    ───────────────────────────────────────────────────────────────────────── */
 
 :root {
@@ -37,9 +37,11 @@
   --card-foreground: #0f141a;
   --popover: #ffffff;
   --popover-foreground: #0f141a;
-  /* Primary is monochrome by design. */
-  --primary: #0f141a;
-  --primary-foreground: #fbfcfd;
+  /* Brand blue, darkened from the mark's #06b5e1 to #0784a4 — the same value
+     the site uses — because the true brand cyan behind white text is ~2.3:1
+     and fails contrast. This is ~4.6:1. The mark itself keeps #06b5e1. */
+  --primary: #0784a4;
+  --primary-foreground: #ffffff;
   --secondary: #f1f4f8;
   --secondary-foreground: #0f141a;
   --muted: #f1f4f8;
@@ -50,7 +52,7 @@
   --destructive-foreground: #ffffff;
   --border: #e3e8ef;
   --input: #e3e8ef;
-  --ring: #0f141a;
+  --ring: #0784a4;
 
   /* Signal — the only saturated color in the interface, one per
      SessionStatus. Light-mode values are darkened deliberately: the dark

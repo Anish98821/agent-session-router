@@ -2,26 +2,24 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 
 type Theme = 'dark' | 'light';
 
-const STORAGE_KEY = 'asr-theme';
+// v2: the old key was written on every load, so it recorded whatever the
+// default happened to be rather than a choice. Only a toggle writes this one.
+const STORAGE_KEY = 'asr-theme-v2';
 
 const ThemeContext = createContext<{ theme: Theme; toggle: () => void }>({
-  theme: 'dark',
+  theme: 'light',
   toggle: () => {},
 });
 
 function initialTheme(): Theme {
-  // An explicit choice always wins. Only fall back to the OS preference on a
-  // first visit — dark, since this tool sits next to a terminal.
+  // An explicit choice always wins; otherwise light, regardless of the OS.
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === 'dark' || stored === 'light') return stored;
   } catch {
     // localStorage can throw in private/blocked contexts; the default is fine.
   }
-  if (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches) {
-    return 'light';
-  }
-  return 'dark';
+  return 'light';
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -29,14 +27,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      localStorage.setItem(STORAGE_KEY, theme);
-    } catch {
-      // Non-fatal: the theme still applies for this session.
-    }
   }, [theme]);
 
-  const toggle = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
+  const toggle = useCallback(
+    () =>
+      setTheme((t) => {
+        const next = t === 'dark' ? 'light' : 'dark';
+        try {
+          localStorage.setItem(STORAGE_KEY, next);
+        } catch {
+          // Non-fatal: the theme still applies for this session.
+        }
+        return next;
+      }),
+    [],
+  );
 
   return <ThemeContext.Provider value={{ theme, toggle }}>{children}</ThemeContext.Provider>;
 }

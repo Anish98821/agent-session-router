@@ -13,17 +13,17 @@ import {
 import { Button } from '@/components/ui/button';
 import { Brand, BrandMark, Wordmark } from '@/components/Brand';
 import { logout } from '@/api';
-import { useLinkProps } from '@/lib/router';
+import { ROUTES, useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 /** Nav is described as data so a new destination is one entry, not new markup —
  * the same reasoning that keeps the command palette's actions in a list. */
 const NAV = [
-  { to: '/', label: 'Sessions', icon: Layers },
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
-  { to: '/archive', label: 'Archive', icon: Archive },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: ROUTES.dashboard, label: 'Dashboard', icon: LayoutGrid },
+  { to: ROUTES.sessions, label: 'Sessions', icon: Layers },
+  { to: ROUTES.archive, label: 'Archive', icon: Archive },
+  { to: ROUTES.settings, label: 'Settings', icon: Settings },
 ] as const;
 
 /** The chassis: a full-height left sidebar plus the detail pane.
@@ -133,8 +133,8 @@ export function AppShell({
                     label={item.label}
                     icon={item.icon}
                     active={
-                      // '/' is the sessions view and must not light up for
-                      // every route, since every path starts with it.
+                      // '/' is the dashboard and must not light up for every
+                      // route, since every path starts with it.
                       item.to === '/' ? route === '/' : route.startsWith(item.to)
                     }
                     onNavigate={onToggleRail}
