@@ -203,7 +203,7 @@ describe('SessionRail project grouping', () => {
     renderRail({
       sessions: [session({ id: 'z', status: 'stopped', workDir: 'C:\\Projects\\router' })],
     });
-    expect(screen.getByText(/Nothing running in this router/)).toBeTruthy();
+    expect(screen.getByText('Nothing running')).toBeTruthy();
   });
 
   it('prefers the name when the operator set one', () => {

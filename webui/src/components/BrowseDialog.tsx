@@ -167,8 +167,8 @@ export function BrowseDialog({ open, initialPath, onCancel, onChoose }: Props) {
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Choose a working directory</DialogTitle>
-          <DialogDescription className="font-sans">
+          <DialogTitle>Choose a folder</DialogTitle>
+          <DialogDescription className="sr-only">
             The agent runs with this folder as its working directory.
           </DialogDescription>
         </DialogHeader>
@@ -333,9 +333,6 @@ export function BrowseDialog({ open, initialPath, onCancel, onChoose }: Props) {
           ))}
         </ul>
 
-        <p className="font-sans text-xs text-muted-foreground">
-          Click to select · double-click or Enter to open · Backspace goes up
-        </p>
         {error && <p className="font-sans text-xs text-signal-error">{error}</p>}
 
         <div className="truncate rounded-md border border-border bg-card px-2.5 py-1.5 text-xs">

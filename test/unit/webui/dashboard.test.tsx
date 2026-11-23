@@ -155,7 +155,7 @@ describe('DashboardPage', () => {
     // Sessions exist, none active. Telling the operator to create one would be
     // wrong — the useful move is to widen the view.
     renderDashboard({ sessions: [SESSIONS[2], SESSIONS[3]] });
-    expect(screen.getByText(/Nothing is running right now/)).toBeTruthy();
+    expect(screen.getByText('Nothing running')).toBeTruthy();
 
     cleanup();
     renderDashboard({ sessions: [] });

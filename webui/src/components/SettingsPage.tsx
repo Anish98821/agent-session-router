@@ -204,16 +204,11 @@ export function SettingsPage({
     <Page>
       {/* No back link: Settings is a sidebar destination like any other, and
           the sidebar is always on screen. */}
-      <PageHeader
-        title="Settings"
-        description="Access keys and the web UI PIN. Every request, the web UI and the terminal socket must present a key."
-      />
+      <PageHeader title="Settings" />
 
       {envManaged ? (
         <p className="font-sans text-sm leading-relaxed text-muted-foreground">
-          Access is controlled by <span className="font-mono">ROUTER_AUTH_TOKEN</span> /{' '}
-          <span className="font-mono">--auth-token</span>. Change it where it is configured — this
-          router will not override a credential its deployment chose.
+          Managed by <span className="font-mono">ROUTER_AUTH_TOKEN</span>.
         </p>
       ) : (
         <div className="space-y-8">
@@ -240,8 +235,7 @@ export function SettingsPage({
                 </Button>
               </div>
               <p className="font-sans text-xs leading-relaxed text-muted-foreground">
-                Copied to your clipboard. This is the only time it is shown — the router stores a
-                hash, not the key.
+                Copied. It won&rsquo;t be shown again.
               </p>
             </section>
           )}
@@ -311,9 +305,7 @@ export function SettingsPage({
               </h2>
               {!status?.required && (
                 <p className="font-sans text-sm leading-relaxed text-muted-foreground">
-                  Nothing is set, so anything on this machine can spawn agents, browse the
-                  filesystem and drive a live terminal. A key is required before binding a
-                  non-loopback address.
+                  No key set — anyone on this machine has full access.
                 </p>
               )}
               <div className="flex gap-3 max-sm:flex-col">
@@ -381,11 +373,7 @@ export function SettingsPage({
           webhook senders that are the router's actual job. */}
       <section className="mt-8 space-y-3 border-t border-border pt-8">
         <h2 className="label-eyebrow text-muted-foreground">Web UI PIN</h2>
-        <p className="font-sans text-sm leading-relaxed text-muted-foreground">
-          {status?.pinRequired
-            ? 'This browser re-locks after 30 minutes of inactivity. Agents keep running and webhooks keep being delivered while locked.'
-            : 'A 6-digit PIN over the web UI and terminal, on top of your key. It re-locks after 30 minutes idle, so an unattended browser is not permanent access. It never applies to API calls made with a bearer token.'}
-        </p>
+        <p className="font-sans text-sm text-muted-foreground">Locks after 30 minutes idle.</p>
         <form onSubmit={onSetPin} className="flex items-end gap-3 max-sm:flex-col max-sm:items-stretch">
           <div className="space-y-1.5 sm:w-48">
             <Label htmlFor="pin-value">{status?.pinRequired ? 'New PIN' : 'PIN'}</Label>
@@ -417,12 +405,6 @@ export function SettingsPage({
             </Button>
           </div>
         </form>
-        {status?.pinRequired && (
-          <p className="font-sans text-xs leading-relaxed text-muted-foreground">
-            Changing it signs every other unlocked browser out. If you are ever locked out by too
-            many wrong attempts, an admin key sent as a bearer token clears the limit.
-          </p>
-        )}
       </section>
 
       <AlertDialog open={confirmClearPin} onOpenChange={setConfirmClearPin}>
@@ -430,8 +412,7 @@ export function SettingsPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove the web UI PIN?</AlertDialogTitle>
             <AlertDialogDescription className="font-sans">
-              The UI and terminal will stop re-locking on idle. Anyone holding this browser's access
-              key gets straight in, for as long as that key is valid.
+              The UI will no longer lock when idle.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -455,8 +436,8 @@ export function SettingsPage({
             <AlertDialogTitle>Revoke “{pendingRevoke?.name}”?</AlertDialogTitle>
             <AlertDialogDescription className="font-sans">
               {pendingRevoke?.id === currentKeyId
-                ? 'This is the key this browser is signed in with — you will be signed out immediately. Other keys keep working.'
-                : 'Anything using this key stops working immediately. Every other key is unaffected.'}
+                ? 'This browser is signed in with it and will be signed out.'
+                : 'Anything using it stops working immediately.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -476,9 +457,7 @@ export function SettingsPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Turn off authentication?</AlertDialogTitle>
             <AlertDialogDescription className="font-sans">
-              Every key is deleted and every request is accepted without a credential — including
-              spawning agents, browsing the filesystem and attaching a terminal. Only do this on a
-              machine you are the sole user of.
+              All keys are deleted and the router accepts any request.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

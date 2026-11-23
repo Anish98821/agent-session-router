@@ -101,7 +101,7 @@ describe('ArchivePage', () => {
 
   it('distinguishes an empty archive from a filtered-out one', () => {
     renderArchive({ sessions: [SESSIONS[0]] });
-    expect(screen.getByText(/Sessions arrive when they stop/)).toBeTruthy();
+    expect(screen.getByText('Archive is empty')).toBeTruthy();
     // No filter box to offer when there is nothing to filter.
     expect(screen.queryByRole('textbox', { name: 'Filter archived sessions' })).toBeNull();
   });

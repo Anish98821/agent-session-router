@@ -71,9 +71,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           <BrandMark className="mx-auto size-9" />
           <Lock className="mx-auto size-5 text-muted-foreground" aria-hidden />
           <h1 className="label-eyebrow text-muted-foreground">Locked</h1>
-          <p className="font-sans text-sm leading-relaxed text-muted-foreground">
-            Enter your PIN to unlock this browser. Sessions keep running.
-          </p>
+          <p className="font-sans text-sm text-muted-foreground">Enter your PIN</p>
         </div>
 
         <form
@@ -108,9 +106,6 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           </Button>
         </form>
 
-        <p className="font-sans text-xs leading-relaxed text-muted-foreground">
-          Locked out? An admin key presented as a bearer token clears the limit.
-        </p>
       </div>
     </div>
   );

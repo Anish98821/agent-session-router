@@ -12,12 +12,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **Cross-project dashboard.** Every session the router holds, grouped by project, with live counts per status.
 - **Project scoping.** The sidebar can be narrowed to one project, and the command palette jumps between projects.
 - **Archive.** Stopped and errored sessions move out of the rail into their own page, and leave it again when resumed.
-- **First-run guidance.** With no sessions, the main view explains the create / copy endpoint / POST loop and offers a New session button.
+- **First-run state.** With no sessions, the main view offers a New session button.
 - **Version in the sidebar**, linked to that release's notes.
 - **New typefaces.** Sora for the interface, Geist Mono only for ids, paths, ports and the terminal, and the wordmark in Grenze to match the site.
 
 ### Changed
 
+- **Quieter copy everywhere.** Page subtitles, helper paragraphs and keyboard hints are gone; empty states are an icon and a few words ("No activity yet", "Archive is empty"); confirmation dialogs say what happens in one line.
 - **The signal-path strip is gone.** Two of its four stops were fixed text; the channel port and agent PID now sit in Details, which says "not bound" / "no process" when they're missing.
 - **Claude's mark in the sidebar** in place of the "CLAUDE" text label.
 - **Running is green** (was teal, which sat too close to the brand cyan).

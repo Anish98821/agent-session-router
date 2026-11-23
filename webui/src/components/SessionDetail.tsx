@@ -353,12 +353,6 @@ export function SessionDetail({
         </div>
       </header>
 
-      {record.status === "starting" && (
-        <p className="mt-3 rounded-md border border-border bg-card px-3 py-2 font-sans text-xs text-muted-foreground">
-          Starting the agent. This usually takes a few seconds — the status will
-          change to Running, or the failure will appear here.
-        </p>
-      )}
 
       {record.lastError && (
         <div className="mt-3 rounded-md border border-signal-error/40 bg-card p-3">
@@ -427,7 +421,7 @@ export function SessionDetail({
             </div>
             {!isRunning && (
               <p className="mt-1.5 font-sans text-xs text-muted-foreground">
-                Session must be running to receive events.
+                Not running.
               </p>
             )}
 

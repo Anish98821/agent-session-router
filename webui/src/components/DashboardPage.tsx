@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { SessionRecord, SessionStatus } from '@/api';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
+import { Empty } from '@/components/Empty';
+import { Layers, Moon, SearchX } from 'lucide-react';
 import { Page, PageHeader } from '@/components/Page';
 import { Skeleton } from '@/components/ui/skeleton';
 import { groupByProject, isActive, sessionLabel, statusTotals } from '@/lib/grouping';
@@ -61,10 +63,7 @@ export function DashboardPage({
 
   return (
     <Page width="wide">
-      <PageHeader
-        title="Dashboard"
-        description="Every session this router is holding, grouped by project. Each line is a project; each station is a session."
-      />
+      <PageHeader title="Dashboard" />
 
       {error && (
         <p className="mb-6 font-sans text-sm text-signal-error">
@@ -153,13 +152,16 @@ export function DashboardPage({
           </div>
 
           {lines.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border p-8 text-center font-sans text-sm leading-relaxed text-muted-foreground">
-              {sessions.length === 0
-                ? 'No sessions yet. Create one to point an agent at a project folder.'
-                : activeOnly
-                  ? 'Nothing is running right now. Switch to All to see stopped and errored sessions.'
-                  : 'No sessions match the current filters.'}
-            </p>
+            <Empty
+              icon={sessions.length === 0 ? Layers : activeOnly ? Moon : SearchX}
+              title={
+                sessions.length === 0
+                  ? 'No sessions yet'
+                  : activeOnly
+                    ? 'Nothing running'
+                    : 'No matches'
+              }
+            />
           ) : (
             <ul className="space-y-3">
               {lines.map((line) => (

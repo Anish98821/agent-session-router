@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Archive, ChevronRight, Plus } from 'lucide-react';
+import { Archive, ChevronRight, Layers, Plus, SearchX } from 'lucide-react';
 import type { SessionRecord } from '@/api';
+import { Empty } from '@/components/Empty';
 import { AgentIcon } from '@/components/AgentIcon';
 import { StatusDot } from '@/components/StatusDot';
 import { ALL_PROJECTS, ProjectSwitcher, type SelectedProject } from '@/components/ProjectSwitcher';
@@ -286,17 +287,11 @@ export function SessionRail({
         )}
 
         {!error && !loading && sessions.length === 0 && (
-          <p className="px-3 py-4 font-sans text-sm leading-relaxed text-muted-foreground">
-            {filtered
-              ? 'No sessions match these filters.'
-              : 'No sessions yet. Create one to point the router at a project folder.'}
-          </p>
+          <Empty compact icon={filtered ? SearchX : Layers} title={filtered ? 'No matches' : 'No sessions yet'} />
         )}
 
         {!error && !loading && nothingLive && (
-          <p className="px-3 pb-1 pt-4 font-sans text-sm leading-relaxed text-muted-foreground">
-            Nothing running in this {flat ? 'project' : 'router'} right now.
-          </p>
+          <p className="px-3 pb-1 pt-4 text-xs text-muted-foreground">Nothing running</p>
         )}
 
         {/* Scoped to a project that has nothing left in it after filtering.
@@ -305,7 +300,7 @@ export function SessionRail({
             twelve of them reads as a bug. */}
         {!error && !loading && sessions.length > 0 && scopedSessions.length === 0 && (
           <p className="px-3 py-4 font-sans text-sm leading-relaxed text-muted-foreground">
-            Nothing in this project{filtered ? ' matches these filters' : ''}.{' '}
+            {filtered ? 'No matches here.' : 'Nothing here.'}{' '}
             <button
               type="button"
               className="underline underline-offset-2 hover:text-foreground"

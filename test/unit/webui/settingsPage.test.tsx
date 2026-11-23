@@ -98,7 +98,7 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
     const field = (await screen.findByDisplayValue(TOKEN)) as HTMLInputElement;
-    await waitFor(() => expect(screen.getByText(/only time it is shown/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/won.t be shown again/i)).toBeTruthy());
     await new Promise((r) => setTimeout(r, 50));
 
     expect(screen.getByDisplayValue(TOKEN)).toBe(field);

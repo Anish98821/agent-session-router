@@ -3,6 +3,7 @@ import { Archive as ArchiveIcon, Search } from 'lucide-react';
 import type { SessionRecord } from '@/api';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
+import { Empty } from '@/components/Empty';
 import { Page, PageHeader } from '@/components/Page';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -61,10 +62,7 @@ export function ArchivePage({
 
   return (
     <Page>
-      <PageHeader
-        title="Archive"
-        description="Sessions that are stopped or errored. Nothing is filed here by hand — a session appears the moment it stops running, and leaves again if you resume it."
-      />
+      <PageHeader title="Archive" />
 
       {error && (
         <p className="mb-6 font-sans text-sm text-signal-error">
@@ -78,9 +76,7 @@ export function ArchivePage({
           <Skeleton className="h-16 w-full" />
         </div>
       ) : inactive.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border p-8 text-center font-sans text-sm leading-relaxed text-muted-foreground">
-          Nothing here yet. Sessions arrive when they stop.
-        </p>
+        <Empty icon={ArchiveIcon} title="Archive is empty" />
       ) : (
         <>
           <div className="relative mb-4">

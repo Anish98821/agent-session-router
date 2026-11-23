@@ -113,8 +113,8 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>New session</DialogTitle>
-            <DialogDescription className="font-sans">
-              Starts an agent CLI in a folder and gives you an endpoint to push events to.
+            <DialogDescription className="sr-only">
+              Start an agent in a folder and get a webhook endpoint for it.
             </DialogDescription>
           </DialogHeader>
 
@@ -163,7 +163,7 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
             <div className="space-y-1.5">
               <Label htmlFor="name">
                 Name{' '}
-                <span className="font-sans font-normal text-muted-foreground">— optional</span>
+                <span className="font-sans font-normal text-muted-foreground">optional</span>
               </Label>
               <Input
                 id="name"
@@ -177,17 +177,12 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
-              <p className="font-sans text-xs text-muted-foreground">
-                What the rail and the command palette will call it. Renameable later.
-              </p>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="metadata">
                 Metadata{' '}
-                <span className="font-sans font-normal text-muted-foreground">
-                  — one key=value per line, optional
-                </span>
+                <span className="font-sans font-normal text-muted-foreground">optional</span>
               </Label>
               <Textarea
                 id="metadata"

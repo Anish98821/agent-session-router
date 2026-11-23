@@ -1,4 +1,5 @@
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Empty } from '@/components/Empty';
 import type { AdapterEvent, ReplyEvent } from '@/api';
 import { formatRelative, formatTime } from '@/lib/paths';
 import { cn } from '@/lib/utils';
@@ -43,15 +44,7 @@ function EventContent({ content }: { content: unknown }) {
 export function EventTimeline({ items }: { items: TimelineItem[] }) {
   if (items.length === 0) {
     return (
-      <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
-        <p className="text-sm font-medium">No events yet</p>
-        {/* This renders on the Activity tab, where the endpoint is not on
-            screen — so it names the Overview tab rather than pointing "above". */}
-        <p className="mt-1 font-sans text-sm text-muted-foreground">
-          Events sent to this session, and the agent&rsquo;s replies, appear here. Send a test
-          event from the Overview tab to try it.
-        </p>
-      </div>
+      <Empty icon={Activity} title="No activity yet" />
     );
   }
 
