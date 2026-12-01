@@ -4,6 +4,7 @@ import { AgentIcon } from '@/components/AgentIcon';
 import { StatusDot } from '@/components/StatusDot';
 import type { SelectedProject } from '@/components/ProjectSwitcher';
 import { Empty } from '@/components/Empty';
+import { ClustersSection } from '@/components/ClustersSection';
 import { Layers, Moon, SearchX } from 'lucide-react';
 import { Page, PageHeader } from '@/components/Page';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -115,6 +116,8 @@ export function DashboardPage({
               ))}
             </div>
           </section>
+
+          <ClustersSection sessions={sessions} onSelectSession={onSelectSession} />
 
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="label-eyebrow">Lines</h2>

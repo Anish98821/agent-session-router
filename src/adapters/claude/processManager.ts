@@ -156,12 +156,21 @@ export function buildClaudeArgs(options: ClaudeArgOptions): string[] {
     'server:router-channel',
     '--mcp-config',
     options.mcpConfigPath,
-    // Pre-approve only the channel's own reply tool so routed events don't
-    // block on an interactive "Do you want to proceed?" prompt per event.
+    // Pre-approve only the channel's own tools so routed events don't block
+    // on an interactive "Do you want to proceed?" prompt per event.
     // Everything else (Bash, Edit, other MCP tools) still goes through
     // normal permission prompts.
+    //
+    // send_to is pre-approved too: a cluster exists so sessions can
+    // coordinate without the operator clicking through each message. What
+    // bounds it is the router, not the prompt — only the operator puts
+    // sessions in a cluster, the cluster is the boundary, and the hop and
+    // rate limits in ClusterService stop runaway loops. A session in no
+    // cluster gets a refusal from the router either way.
     '--allowedTools',
     'mcp__router-channel__reply',
+    'mcp__router-channel__cluster_members',
+    'mcp__router-channel__send_to',
   ];
 }
 

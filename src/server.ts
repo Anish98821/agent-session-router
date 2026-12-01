@@ -18,6 +18,8 @@ import { sessionsRouter } from './routes/sessions.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { statusRouter } from './routes/status.js';
 import { filesystemRouter } from './routes/filesystem.js';
+import { clustersRouter } from './routes/clusters.js';
+import { ClusterService } from './clusters/ClusterService.js';
 import type { AgentType } from './types.js';
 
 export interface BuildServerOptions {
@@ -60,8 +62,11 @@ export function buildServer(options: BuildServerOptions = {}) {
   // the terminal WebSocket needs the raw http.Server, so it's attached in
   // index.ts. Kept on `locals` rather than changing the return type, so the
   // supertest-based tests keep working against a plain app.
+  const clusters = new ClusterService(registry, adapters, eventStore, dataDir);
+
   app.locals.registry = registry;
   app.locals.adapters = adapters;
+  app.locals.clusters = clusters;
 
   // Auth goes on BEFORE express.static and every router, so an unauthenticated
   // visitor gets the login form and not the app bundle.
@@ -120,6 +125,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   // Same roots as session creation: a picker that offers folders POST
   // /sessions would refuse is incoherent, and the enumeration is itself a leak.
   app.use(filesystemRouter(allowedRoots));
+  app.use(clustersRouter(clusters));
 
   // Internal route: the Claude channel subprocess's `reply` tool POSTs here
   // when Claude replies. Not part of the public API surface.
@@ -149,6 +155,39 @@ export function buildServer(options: BuildServerOptions = {}) {
       return;
     }
     res.status(202).json({ ok: true });
+  });
+
+  // The agent side of clusters: `cluster_members` and `send_to` from the channel
+  // subprocess. Same credential as the reply route above and for the same
+  // reason. The session id in the path is the SENDER, and the channel token
+  // proves the caller is that session's channel — so one agent cannot send as
+  // another, and cluster membership is looked up from the router's own record,
+  // never taken from the request.
+  const channelAuthorized = (req: express.Request, res: express.Response): boolean => {
+    const claudeAdapter = adapters.claude as Partial<ClaudeAdapter>;
+    if (claudeAdapter.verifyChannelToken?.(req.params.sessionId, credentialFrom(req))) return true;
+    res.status(401).json({ error: 'Invalid channel token' });
+    return false;
+  };
+
+  app.get('/internal/adapters/claude/:sessionId/cluster', (req, res, next) => {
+    if (!channelAuthorized(req, res)) return;
+    try {
+      res.json(clusters.peers(req.params.sessionId));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/internal/adapters/claude/:sessionId/send', async (req, res, next) => {
+    if (!channelAuthorized(req, res)) return;
+    try {
+      const { to, text, replyTo } = (req.body ?? {}) as { to?: unknown; text?: unknown; replyTo?: unknown };
+      const message = await clusters.send(req.params.sessionId, to, text, replyTo);
+      res.status(202).json({ eventId: message.id, to: message.to, hop: message.hop });
+    } catch (err) {
+      next(err);
+    }
   });
 
   /**

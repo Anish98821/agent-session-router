@@ -35,6 +35,23 @@ function EventContent({ content }: { content: unknown }) {
   );
 }
 
+/** Short id for a session we only know by id. */
+const shortId = (id: string) => id.replace(/^sess_/, '').slice(0, 8);
+
+/** What the row is: a webhook event, a message from another session in the
+ * cluster, a reply, or a message this session sent. Names come from the
+ * message itself (from_name / toName), so no session lookup is needed. */
+function directionLabel(item: TimelineItem): string {
+  if (item.kind === 'event') {
+    if (item.meta?.source === 'router') return 'In · router';
+    if (item.meta?.source !== 'session') return 'In · event';
+    const who = item.meta.from_name || shortId(item.meta.from_session ?? '');
+    return item.meta.kind === 'reply' ? `In · reply from ${who}` : `In · from ${who}`;
+  }
+  if (item.toSession) return `Out · to ${item.toName || shortId(item.toSession)}`;
+  return 'Out · reply';
+}
+
 /** The activity log, read as a signal log with direction.
  *
  * Direction is the structural device — inbound events versus outbound replies —
@@ -74,7 +91,7 @@ export function EventTimeline({ items }: { items: TimelineItem[] }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
                 <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                  {inbound ? 'In · event' : 'Out · reply'}
+                  {directionLabel(item)}
                 </span>
                 <span
                   className="text-[11px] tabular-nums text-muted-foreground"

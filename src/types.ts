@@ -34,6 +34,11 @@ export interface SessionRecord {
    * never edited, so it cannot drift from the folders that exist. Optional
    * only for records written before grouping existed. */
   projectRoot?: string;
+  /** The cluster this session belongs to, if any. A session is in at most one
+   * cluster: membership is the boundary for session-to-session messages, and
+   * one boundary per session keeps "who can reach me" a single answer. Only
+   * the operator sets it (see ClusterService); agents cannot. */
+  clusterId?: string;
   metadata: Record<string, string>;
   adapterInfo: AdapterInfo;
   lastError?: string;
@@ -68,6 +73,55 @@ export interface ReplyEvent {
   eventId?: string;
   text: string;
   receivedAt: string;
+  /** Set when this is a message the session sent to another session in its
+   * cluster (send_to), rather than a reply to an inbound event. */
+  toSession?: string;
+  /** The recipient's name at send time, so the timeline can say who without a
+   * second lookup. */
+  toName?: string;
+}
+
+/** A named group of sessions that may message each other through the router.
+ * Created and populated only by the operator. */
+export interface Cluster {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface ClusterSummary extends Cluster {
+  /** Ids of member sessions, ordered by session createdAt. */
+  memberIds: string[];
+}
+
+/** One session-to-session message as the router saw it. Kept in memory only,
+ * like the EventStore — it exists for the dashboard's "lines light up" view and
+ * the operator's audit, not as durable history. */
+export interface ClusterMessage {
+  /** The event id delivered to the recipient. */
+  id: string;
+  clusterId: string;
+  from: string;
+  to: string;
+  /** `message` for send_to, `reply` for a `reply` routed back to a sender. */
+  kind: 'message' | 'reply';
+  /** Position in a back-and-forth chain; 1 for a fresh message. */
+  hop: number;
+  text: string;
+  at: string;
+  /** Set when the router refused to deliver it, with the reason. */
+  blocked?: string;
+}
+
+/** What an agent sees of a peer via `cluster_members`. Deliberately small: no
+ * pid, port or adapter info, which the peer has no use for. */
+export interface ClusterPeer {
+  id: string;
+  name?: string;
+  agentType: AgentType;
+  status: SessionStatus;
+  workDir: string;
+  self: boolean;
 }
 
 export interface WebhookEnvelope {

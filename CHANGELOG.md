@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## Unreleased
 
+### Added
+
+- **Clusters.** Group sessions into a named cluster and they can message each other through the router: `cluster_members` lists who is there, `send_to` sends, and answering with `reply` routes back to the sender. Only you create clusters and add sessions. The dashboard draws each cluster as the router with its sessions around it, and lights the line while messages pass. Back-and-forth chains stop after 4 messages, and per-pair and per-cluster rate limits stop runaway loops. Adding, removing or starting a session in a cluster sends it a briefing (who is there, how to reach them), and the other members a note.
+- **Events carry their id to the agent** (`event_id` in the channel event), so `reply` can name the event it answers.
+
+### Security
+
+- **The channel's `/inject` port now requires a per-session token.** Any local process, including other agent sessions, could previously push events straight into a session past the router's auth and event log.
+
 ## 0.2.0 — 2026-11-23
 
 ### Added

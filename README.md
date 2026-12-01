@@ -170,6 +170,9 @@ Requires:
 - `DELETE /sessions/:id` — stops the session, `204`.
 - `POST /webhooks/:sessionId` — `{ content: string, callback_url?: string, meta?: object }` → `202` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address.
 - `GET /sessions/:id/events` — recent events/replies for that session (useful when you didn't pass a `callback_url`).
+- `GET /clusters` — every cluster with its `memberIds`. `POST /clusters` — `{ name }` → `201`; `400` if the name is empty, over 60 characters, has control characters or is already taken. `PATCH /clusters/:id` — `{ name }` renames. `DELETE /clusters/:id` — `204`; its sessions keep running but leave the cluster. See "Clusters" below.
+- `PUT /sessions/:id/cluster` — `{ clusterId: string | null }` → `200` with the updated record. Puts the session in that cluster (moving it out of any other), or takes it out with `null`. `404` for an unknown cluster.
+- `GET /clusters/:id/messages` — the recent session-to-session messages in that cluster, including ones the router blocked and why.
 - `GET /auth/status` — `{ required, source: 'env' | 'stored' | 'none', canManageKeys }`. Public, so the UI can render before it has a credential. Never returns a key or its hash.
 - `GET /auth/keys` — `{ keys, currentKeyId }`. Hashes are never included; `currentKeyId` marks the key the caller is using.
 - `POST /auth/keys` — `{ name, scope: 'admin' | 'webhook' }` → `201` with `{ token, key }`. **The only time a key's plaintext is returned.** `400` on an unknown scope, `409` if `ROUTER_AUTH_TOKEN` owns access, `403` if creating the *first* key from off-machine.
@@ -284,6 +287,47 @@ If you were labelling sessions with a `name` key in `metadata` before this
 existed, those names still work — they are promoted onto the record the first
 time the router restores it, and the metadata alias is dropped once you rename
 the session explicitly.
+
+## Clusters
+
+A cluster is a named group of sessions that can message each other, with the
+router in the middle. Create one on the dashboard (**New cluster**), then add
+sessions to it from the cluster card or from a session's Overview tab. A session
+is in at most one cluster.
+
+Inside a cluster each session's agent gets two more channel tools:
+
+- `cluster_members` — who is in the cluster: id, name, status and folder.
+- `send_to(session, text)` — message one of them by id or name. It arrives in
+  the recipient like a webhook event, marked `source="session"` with the
+  sender's id and name. When the recipient answers it with `reply`, the router
+  sends the answer back to the sender.
+
+The rules:
+
+- **The cluster is the boundary.** A session can only reach sessions in its own
+  cluster, checked on every message. A session in no cluster can't message
+  anyone.
+- **Sessions are told.** When you add a session to a cluster, the router sends
+  it a notice naming the cluster, the other sessions in it and how to reach
+  them; the sessions already there get a one-line note that it joined. Leaving,
+  being removed and the cluster being deleted are announced the same way, and a
+  session that starts or resumes already in a cluster gets the same briefing.
+  Notices say no reply is needed and don't count toward the limits below.
+- **Only you create clusters and add sessions.** Agents can message within a
+  cluster; they can't change who is in it or spawn sessions into it.
+- **Everything goes through the router**, so every message is in the cluster's
+  log, both sessions' Activity tabs and the dashboard, where the line to a
+  session lights up while messages pass.
+- **Loop guards.** A back-and-forth stops after 4 messages (ask, answer, follow
+  up, answer). Each direction between two sessions is capped at 10 messages per
+  5 minutes, and a whole cluster at 60 per 10 minutes. Anything over a limit is
+  refused, logged as blocked, and the sending agent is told why.
+
+`cluster_members` and `send_to` are pre-approved like `reply`, so they never
+stop on a permission prompt. Messages from other sessions are labelled as
+untrusted input in the agent's instructions — they are another agent's words,
+not yours.
 
 ## Resuming a session after a restart
 

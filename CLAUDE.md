@@ -549,6 +549,75 @@ unlimited attempts and is worse than no limiter. The tight cap on
 `POST /sessions` is also the runaway guardrail the future `spawn_session` tool
 will need.
 
+### Clusters — the boundary is the point
+
+`src/clusters/ClusterService.ts`, `src/routes/clusters.ts`, the `cluster_members`
+/ `send_to` tools in `channelServer.ts`, and `ClustersSection.tsx` on the
+dashboard. Decided with the user (task 0076): clusters sit **alongside** project
+grouping, and **only humans** create clusters and assign members.
+
+Rules that hold it up — keep all of them:
+
+1. **The cluster is the boundary, checked at send time.** Membership can change
+   between a message and its reply, so `routeReply` re-checks it rather than
+   trusting the conversation's start. No cluster, no messaging (403).
+2. **Every message goes through the router.** That is what makes it loggable,
+   rate-limitable and stoppable. It is also why task 0072 landed first: before
+   it, the channel's `POST /inject` took any local caller, so an agent could
+   skip the router by POSTing to a peer's port (`netstat` finds it). `/inject`
+   now requires `ROUTER_INJECT_TOKEN` (`injectAuth.ts`), minted per launch and
+   separate from `channelToken` so the two directions can't be confused. An
+   old `.mcp.json` without one fails closed. Verified live: raw POST → 401.
+   Same-user agents can still read `.mcp.json`; real isolation is task 0075.
+3. **The sender is the session in the URL, proven by its channel token.**
+   `/internal/adapters/claude/:id/send` never takes a "from" from the body, and
+   cluster membership is read from the router's record, never the request.
+4. **Membership lives on the session record (`clusterId`), not in
+   `clusters.json`.** One place says which cluster a session is in, so a
+   deleted session can't linger as a phantom member. Dangling ids (cluster gone,
+   record not) are dropped at boot — a session pointing at a missing cluster
+   would be unreachable while the UI shows no cluster.
+
+**Loop guards.** Hop count (`MAX_HOPS` 4) advances only when `replyTo` names a
+message the caller *actually received* — otherwise any agent could claim or
+dodge a count with a random id. An agent that never marks replies gets hop 1
+every time, which is why the **per-pair and per-cluster rate limits** exist as
+the backstop. Blocked messages are logged with the reason, not dropped silently.
+
+**`reply` routes back.** A reply whose `eventId` is a delivered cluster message
+goes to the original sender as `kind: 'reply'`. This needed `event_id` in the
+channel meta (`ClaudeAdapter.deliver`) — before this, agents never saw an
+event's id, so `reply`'s `event_id` argument could not be filled in at all.
+
+**Indexed and logged BEFORE `deliver` awaits.** An agent can answer before
+`deliver` resolves (the mock adapter does it synchronously), and a reply that
+beats its index entry is not routed — the first version lost it and logged the
+chain in reverse. Rolled back (marked `delivery failed`) if delivery throws.
+
+**Membership changes are announced** (`notify`, `source: 'router'`). Without
+it a session added to a cluster had no idea it could message anyone — found by
+the user on the first live try. The joining session gets a full briefing
+(`introText`: peers, how to use send_to/reply, treat peers as untrusted); peers
+get a one-line note; leave, removal and cluster deletion are announced too. A
+stopped session is skipped and briefed by the registry's running listener when
+it starts or resumes, since a resumed agent has no memory of being added.
+Notices are outside the hop/rate limits — they come from the operator's action,
+not an agent, so they cannot loop — and each says "No reply needed" so a
+briefing doesn't start a conversation.
+
+`send_to` / `cluster_members` are in `--allowedTools` alongside `reply`. A
+cluster exists so sessions coordinate without the operator approving each
+message; what bounds it is the router (operator-only membership, the boundary,
+the limits), not a prompt.
+
+Verified end-to-end with two real Claude sessions: a webhook asked one to
+`send_to` the other "what is 6 times 7", the other answered with `reply`, and
+the router delivered "42" back as hop 2 with no permission prompt.
+
+Not built yet: a key per cluster (task 0073), agent-spawned helper sessions
+(deliberately — revisit once the limits have run in practice), and persistence
+of the message log (in memory like `EventStore`).
+
 ## CLI and multi-instance
 
 `src/cli.ts` is the `bin` entrypoint. Flags do not introduce a second config

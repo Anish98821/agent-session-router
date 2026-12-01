@@ -7,11 +7,13 @@ import {
   deleteSession as apiDeleteSession,
   getSession,
   getSessionEvents,
+  listClusters,
   renameSession,
   resumeSession,
   sendWebhook,
+  setSessionCluster,
 } from "@/api";
-import type { SessionRecord } from "@/api";
+import type { ClusterSummary, SessionRecord } from "@/api";
 import {
   EventTimeline,
   mergeTimeline,
@@ -30,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { basename, formatAbsolute, samePath, truncateMiddle } from "@/lib/paths";
@@ -104,6 +107,18 @@ export function SessionDetail({
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [savingName, setSavingName] = useState(false);
+  // Fetched on mount and again whenever the picker opens, rather than on the
+  // poll: the list only matters at the moment you choose from it.
+  const [clusters, setClusters] = useState<ClusterSummary[]>([]);
+  const loadClusters = useCallback(() => {
+    listClusters().then(
+      (list) => setClusters(Array.isArray(list) ? list : []),
+      () => setClusters([]),
+    );
+  }, []);
+  useEffect(() => {
+    loadClusters();
+  }, [loadClusters]);
 
   // App renders this with key={sessionId}, so switching sessions remounts the
   // pane — which discards composer state and makes in-flight responses
@@ -180,6 +195,21 @@ export function SessionDetail({
       // field so the user can still copy it by hand.
       document.querySelector<HTMLInputElement>("#endpoint")?.select();
       toast.info("Press Ctrl/Cmd+C to copy the selected endpoint");
+    }
+  }
+
+  async function changeCluster(value: string) {
+    const clusterId = value === "none" ? null : value;
+    try {
+      await setSessionCluster(sessionId, clusterId);
+      load();
+      toast.success(
+        clusterId
+          ? `Added to ${clusters.find((c) => c.id === clusterId)?.name ?? "cluster"}`
+          : "Removed from cluster",
+      );
+    } catch (err) {
+      toast.error(`Cluster not changed. ${(err as Error).message}`);
     }
   }
 
@@ -467,6 +497,32 @@ export function SessionDetail({
                 {sending ? "Sending" : "Send"}
               </Button>
             </form>
+          </section>
+
+          <section>
+            <h2 className="label-eyebrow mb-2">Cluster</h2>
+            <Select
+              value={record.clusterId ?? "none"}
+              onValueChange={(v) => void changeCluster(v)}
+              onOpenChange={(open) => open && loadClusters()}
+            >
+              <SelectTrigger size="sm" className="h-8 w-full text-xs sm:w-64" aria-label="Cluster">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value="none">None</SelectItem>
+                {/* The current cluster is listed even before the fetch lands,
+                    so the trigger never shows a blank for a valid id. */}
+                {record.clusterId && !clusters.some((c) => c.id === record.clusterId) && (
+                  <SelectItem value={record.clusterId}>…</SelectItem>
+                )}
+                {clusters.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </section>
 
           <section>
