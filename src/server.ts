@@ -45,11 +45,42 @@ export interface BuildServerOptions {
   pinLock?: PinLock;
 }
 
+/** The webhook route parses a LARGER body than everything else, because an
+ * event may now carry an image content block and a full-screen PNG does not fit
+ * in 256kb once base64'd (see lib/content.ts).
+ *
+ * This — not MAX_BLOCKS × MAX_IMAGE_BYTES — is the effective outer bound on one
+ * request. The per-block caps stop any single block from dominating a payload;
+ * this stops the payload. A body over it is a 413 from body-parser before any
+ * handler runs. */
+const WEBHOOK_JSON_LIMIT = '8mb';
+
 export function buildServer(options: BuildServerOptions = {}) {
   const app = express();
+
+  // RATE LIMITING GOES FIRST, ahead of the body parsers.
+  //
+  // It used to sit below them, which was harmless while every route parsed at
+  // most 256kb. It stops being harmless the moment the webhook path accepts
+  // 8mb: a parser in front of the limiter means an unauthenticated caller can
+  // make the process buffer and parse a large body at whatever rate it likes,
+  // and only then be told it is over its limit. The limiter reads nothing but
+  // the method, the path and the socket address (lib/rateLimit.ts), so it has
+  // no reason to run after parsing.
+  //
+  // It stays ahead of auth as well, so an unauthenticated flood is bounded too.
+  if (options.rateLimit !== false) app.use(rateLimiter());
+
+  // Mounted BEFORE the global parser and scoped to the one path that needs it.
+  // body-parser marks a request once parsed and every later parser skips it, so
+  // the global 256kb limit below never sees a webhook body.
+  app.use('/webhooks', express.json({ limit: WEBHOOK_JSON_LIMIT }));
+
   app.use(express.json({ limit: '256kb' }));
   // Some webhook senders POST plain text/other content types — accept it as
   // a raw body too, routes/webhooks.ts falls back to treating it as content.
+  // Deliberately NOT raised: this path produces a bare string, which the schema
+  // caps at 64kb anyway, so a bigger limit would only buy a slower rejection.
   app.use(express.text({ type: ['text/*', 'application/octet-stream'], limit: '256kb' }));
 
   const dataDir = options.dataDir ?? config.dataDir;
@@ -75,8 +106,9 @@ export function buildServer(options: BuildServerOptions = {}) {
   // raw http.Server and never enters this middleware stack. `authGate.allows`
   // is exposed on app.locals and checked explicitly in routes/terminal.ts —
   // if you touch either, keep both.
-  // Ahead of auth so an unauthenticated flood is bounded too.
-  if (options.rateLimit !== false) app.use(rateLimiter());
+  //
+  // (Rate limiting used to be mounted here. It now runs at the very top of this
+  // function, ahead of the body parsers — see the note there.)
 
   // The brand mark, mounted DELIBERATELY AHEAD OF THE AUTH GATE.
   //

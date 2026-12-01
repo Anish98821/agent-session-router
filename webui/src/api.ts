@@ -7,9 +7,13 @@ export type {
   Cluster,
   ClusterMessage,
   ClusterSummary,
+  ContentBlock,
+  EventContent,
+  ImageContentBlock,
   ReplyEvent,
   SessionRecord,
   SessionStatus,
+  TextContentBlock,
 } from '../../src/types.js';
 
 import type {

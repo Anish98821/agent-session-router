@@ -6,6 +6,7 @@ import type {
   ReplyEvent,
   SessionRecord,
 } from '../../src/types.js';
+import { contentToText } from '../../src/lib/content.js';
 
 /** Fast, in-memory stand-in for a real agent adapter — used to exercise the
  * router/registry/routes without spawning any real processes. */
@@ -48,7 +49,11 @@ export class MockAdapter implements SessionAdapter {
         id: `rep_${event.id}`,
         sessionId: handle.sessionId,
         eventId: event.id,
-        text: `echo: ${event.content}`,
+        // contentToText, not string interpolation: `content` may be an array of
+        // blocks now, and interpolating that yields "[object Object]" — which
+        // would make every block-carrying test assert against a stringification
+        // bug instead of the behaviour it meant to check.
+        text: `echo: ${contentToText(event.content)}`,
         receivedAt: new Date().toISOString(),
       });
     }

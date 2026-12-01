@@ -746,8 +746,9 @@ quiet; this is the one place the design spends boldness.
   tab already exists and is disabled, so the pty view (backlog item 1) drops in
   without restructuring the pane.
 - `EventTimeline.tsx` renders content through an `EventContent` dispatcher
-  rather than assuming a string, so image content blocks (backlog item 3) are
-  one extra branch, not a rewrite.
+  rather than assuming a string. That prediction paid off: image blocks landed
+  as one extra branch and a small `ImageBlock` component, with the list itself
+  untouched. See "Content blocks" below.
 - `AppShell.tsx` owns **no data fetching** — it takes the rail and detail as
   slots. That is what lets the hosted-auth phase wrap it in an unauthenticated
   state without untangling chrome from data loading. Keep it that way.
@@ -1077,6 +1078,67 @@ in a `useEffect` on the selection, *not* inside the click handler. Calling it
 inline queries the DOM before React has applied the new class and scrolls to
 the previously selected row.
 
+### Content blocks — an event can carry an image
+
+`AdapterEvent.content` is `string | ContentBlock[]` (`src/types.ts`), and
+`src/lib/content.ts` owns the schema, the caps and the normalisers.
+
+**The string is not legacy and is not being migrated away.** Every sender
+written before this posts one, the lenient raw-body path in `routes/webhooks.ts`
+produces one, and `curl -d 'text'` is the interface the landing page leads with.
+The union is the feature; a migration to blocks-only would break the common
+case to serve the rare one.
+
+**`toContentBlocks()` is the one place the union is collapsed**, and consumers
+should use it rather than branching themselves. Two call sites each handling the
+string case is how the spellings drift, and the bug then shows up only for
+whichever sender is rarer. `contentToText()` is the other direction, for places
+that genuinely cannot show an image — it renders one as `[image: image/png]`
+rather than dropping it, because a log line reading "CI failed" when a
+screenshot was also attached describes the event inaccurately.
+
+Decisions worth not undoing:
+
+- **The block shape is MCP's (`{type,data,mimeType}`), not the Anthropic API's
+  (`{type,source:{media_type,data}}`).** The hop that carries these into a
+  session is an MCP notification from `channelServer.ts`, so matching the wire
+  format we actually speak means blocks pass through **untranslated**. Choosing
+  the API's shape would mean converting at the one hop that matters, in the one
+  file that cannot be unit-tested against a real Claude Code.
+- **`image/svg+xml` is NOT on the allowlist**, and that is a security decision
+  rather than a formatting one. An inline SVG can carry `<script>`, the webui
+  timeline rebuilds a `data:` URL from these fields, and event content arrives
+  from an external webhook sender. The four allowed types are raster only.
+- **base64 is validated strictly, not repaired.** A `data:` prefix, whitespace
+  or base64url characters are each a 400 with a message saying which — a sender
+  that gets a silent repair ships an encoding bug and finds out when an image
+  fails to decode inside the agent.
+- **The webhook route parses a bigger body than everything else** (8 MB, scoped
+  to `/webhooks` in `server.ts`), because a full-screen PNG does not fit in
+  256 kb once base64'd. That body limit — not `MAX_BLOCKS × MAX_IMAGE_BYTES` —
+  is the effective outer bound on one request.
+- **Rate limiting moved ahead of the body parsers** as part of that. It was
+  below them, which was harmless while every route parsed at most 256 kb; with
+  an 8 MB path it would let an unauthenticated caller make the process buffer
+  and parse a large body at any rate and only then be told it was over its
+  limit. The limiter reads only method, path and socket address, so it never
+  needed to run after parsing. **Don't move it back down.**
+- **`EventStore` now has a byte budget as well as a count cap.** 200 events was
+  a memory bound only while content was text; 200 × 4 MB is 800 MB in a process
+  that also holds a pty and scrollback per session. The newest event is never
+  evicted even if it alone exceeds the budget — a store that discards what it
+  was just handed is a worse failure than one briefly over budget, and the
+  per-block caps are what stop a single event being unbounded.
+
+**The open question, documented rather than hidden**: whether Claude Code's
+`notifications/claude/channel` renders a non-string `content` the way we want is
+**not verified** — it is an experimental capability with no published schema,
+and it cannot be tested without a live session. The risk is contained by
+construction: text senders still send strings and are on exactly the path they
+were before, so only the new image path can be affected. If images arrive
+mangled in the agent, that hop is the first place to look, and the fix belongs
+in `channelServer.ts` where the notification is built.
+
 ### Terminal view — built
 
 Both lines of communication into a session are now reachable from the browser:
@@ -1117,6 +1179,59 @@ implement it. Never make the core assume a session has a terminal.
    not-yet-laid-out terminal legitimately measures 0; clamping it up to 2
    resizes the real pty and wrecks the view for every other attached client.
 
+### The terminal heartbeat — THE SERVER PINGS, because the browser cannot
+
+`TERMINAL_HEARTBEAT_MS` (15s) in `routes/terminal.ts`. There was no keepalive at
+all, which cost two things that both looked like something else:
+
+- **The operator had to keep hitting Reconnect.** Every proxy in the path closes
+  an idle WebSocket on its own schedule, and they are tighter than people
+  expect: **Cloudflare 100s**, **nginx `proxy_read_timeout` 60s by default**,
+  **GCP HTTPS LB 30s**. Reading output for two minutes without typing was enough
+  to be cut off. Note this is emphatically **not** a Cloudflare quirk to escape
+  by self-hosting — stock nginx is *stricter*, so a "real server" deployment
+  would have made it worse, not better.
+- **Dead sockets leaked.** A laptop that sleeps or a phone that loses signal
+  never sends a close frame, so the socket stayed open as far as this process
+  knew and its pty attachment went on buffering output for a listener that no
+  longer existed. Nothing detected that before.
+
+**The direction is forced, not chosen.** The browser WebSocket API has no
+`ping()` — JS cannot send a control frame. Browsers *answer* a Ping with a Pong
+automatically, inside their own WebSocket stack (RFC 6455 §5.5.2). So a
+server-initiated ping is the only way to get bytes moving in both directions on
+an idle terminal, and **nothing in `webui/` participates** — there is no client
+code to keep in sync, which is the nice property of doing it this way.
+
+Details worth not undoing:
+
+- **15s is two pings inside the tightest window (30s).** One is arithmetically
+  enough since each ping resets the idle timer; the second is margin for a timer
+  the event loop ran late, and being wrong costs a dead terminal rather than a
+  retry. `terminalHeartbeat.test.ts` pins the relationship rather than the
+  number, so raising it has to keep clearing 30s.
+- **Two missed pongs before reaping, not one.** A GC pause or a Wi-Fi-to-
+  cellular handover can cost a single pong, and killing a working terminal over
+  one is worse than carrying a dead one for another interval.
+- **`terminate()`, not `close()`**, for a reaped socket: a half-open connection
+  will never complete a closing handshake, which is the whole case that branch
+  exists for.
+- **The sweep interval is `unref`'d.** Without it a router with no attached
+  terminals refuses to exit, and every test touching this module hangs after its
+  assertions pass.
+- **Liveness lives in a `WeakMap`, not an `isAlive` property bolted onto the
+  socket** — the usual pattern needs a cast at every use, and the map lets the
+  state be collected with the socket.
+
+`runHeartbeatSweep` is exported separately so the logic is testable without
+waiting 15s of real time or faking the clock — same reasoning as
+`buildClaudeArgs` and `clampedTerminalHeight`.
+
+**Still not done, and deliberate**: the client does not auto-reconnect. A reaped
+or proxy-closed socket still shows the Reconnect button. With the heartbeat in
+place that should now be rare enough not to matter; if it doesn't turn out that
+way, auto-reconnect with a backoff is the next thing, not a shorter interval.
+
 **Resize policy:** the pty has one size, so with several terminals attached the
 most recent resize wins — one client shrinking its window shrinks everyone's.
 Acceptable for a single-operator tool; documented rather than left to surprise.
@@ -1137,6 +1252,44 @@ Two details worth keeping: buttons call `preventDefault()` on **mousedown** so
 pressing one doesn't blur the terminal (which on a phone dismisses the
 keyboard), and focus is returned to the terminal after the write. The strip
 scrolls inside its own container to hold the 320px floor.
+
+**Why the terminal would not scroll on a phone (task 0064).** Reported as
+intermittent with unknown repro. It was three separate causes wearing one
+symptom, and each alone reproduces it — fixing one and stopping would have
+looked like a partial fix of a flaky bug:
+
+1. **`fit()` was gated on the WebSocket.** `sendResize` opened with
+   `if (ws.readyState !== OPEN) return;` *before* calling `fit.fit()`, so every
+   resize arriving while the socket was still connecting — fonts finishing, the
+   tab laying out, a rotation during connect — was **dropped rather than merely
+   not reported**. The terminal kept the row count it measured in its first
+   frame. Measure always; report only when open. That split is the fix, and
+   `sessionTerminal.test.tsx` was verified to fail against the old ordering.
+2. **`60vh` is the wrong unit on a phone.** `vh` resolves against the *largest*
+   viewport — URL bar hidden — so the box was taller than the screen and its
+   bottom rows sat under the browser chrome. Now `60dvh`, with a `@supports`
+   fallback, in `index.css` rather than a Tailwind arbitrary value because it
+   needs that fallback and a descendant selector.
+3. **Viewport units ignore the virtual keyboard.** With the keyboard up the
+   element does not change size, so *nothing* re-measures — not xterm, not the
+   ResizeObserver — and the lower half of the terminal is simply behind the
+   keyboard. `visualViewport` is the only thing that reports this, so the
+   component listens to it and clamps the host's height (and `min-height`, or
+   the `min-h-64` utility silently wins) to what is visible.
+
+**The common thread, and the thing to keep**: in every one of them xterm sized
+its scroll viewport to an element that was bigger than the visible area, so it
+believed every row was on screen and offered nothing to scroll. If this is ever
+reported again, check that relationship first rather than looking for a touch
+handler.
+
+Two smaller points that came out of it: the initial measurement goes through the
+same `fitNow()` wrapper as every other one, because a bare `fit.fit()` right
+after `term.open()` throws on a not-yet-laid-out host and took the component
+down with it; and the height arithmetic lives in `lib/terminalViewport.ts` as a
+pure function so it can be tested without xterm, a socket or a real layout —
+`clampedTerminalHeight` returns `null` on desktop, which is what keeps the fix
+invisible everywhere the bug isn't.
 
 **Client:** `webui/src/components/SessionTerminal.tsx`, xterm 6 + fit addon,
 **lazy-loaded** via `React.lazy` — it's ~340 kB, more than the rest of the app
@@ -1159,8 +1312,9 @@ Backlog, roughly in the order it's likely to get picked up:
    only as an architecture reference, **not** something we own or depend on.)
 2. "Default/current session" concept for the webhook API (currently
    requires explicit `sessionId` in the URL).
-3. Extend `AdapterEvent` (`src/types.ts`, currently `content: string` only)
-   to carry image content blocks, for the screenshot-annotation workflow.
+3. ~~Extend `AdapterEvent` to carry image content blocks~~ — **built**, see
+   "Content blocks" below. The screenshot-annotation workflow now has a route
+   into a running session.
 4. `spawn_session` MCP tool for session-triggers-session, with a cap.
 5. Remote/hosted deployment hardening (see above). The **application** side is
    now done — shared-token auth covering HTTP and the WebSocket upgrade,

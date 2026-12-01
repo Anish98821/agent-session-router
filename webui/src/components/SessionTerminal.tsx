@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { Button } from '@/components/ui/button';
 import { TERMINAL_KEYS } from '@/components/terminalKeys';
+import { clampedTerminalHeight } from '@/lib/terminalViewport';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -86,20 +87,92 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
-    fit.fit();
     termRef.current = term;
     fitRef.current = fit;
 
+    /** Re-measure the terminal against its host.
+     *
+     * DELIBERATELY NOT gated on the socket. This used to be the first line of
+     * `sendResize`, which meant every resize arriving before the socket opened —
+     * web fonts finishing, the tab laying out, a phone rotating during connect —
+     * was dropped entirely rather than merely not reported. The terminal then
+     * kept whatever row count it measured in the first frame, and if that was
+     * more rows than actually fit, xterm believed all of them were visible and
+     * offered nothing to scroll. The intermittency in task 0064 is this race.
+     *
+     * fit() throws if the host has no layout yet; that is a normal state during
+     * mount and teardown, not an error worth surfacing. */
+    const fitNow = () => {
+      try {
+        fit.fit();
+      } catch {
+        /* host not laid out yet — a later resize will land */
+      }
+    };
+
+    // The first measurement goes through fitNow like every other one. It used
+    // to be a bare `fit.fit()` immediately after `term.open(host)`, which
+    // throws if the host has not been laid out yet — a normal state during
+    // mount — and took the whole component down with it.
+    fitNow();
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(
       `${proto}//${window.location.host}/sessions/${encodeURIComponent(sessionId)}/terminal`,
     );
 
+    /** Keep the terminal inside the area actually on screen.
+     *
+     * `dvh` (see index.css) tracks the browser's own chrome, but viewport units
+     * ignore the VIRTUAL KEYBOARD. With the keyboard up, a 60dvh terminal keeps
+     * its full height and its lower half sits behind the keyboard — and because
+     * the element did not change size, neither xterm nor the ResizeObserver has
+     * any reason to react. Nothing scrolls, and the rows you want are the ones
+     * you cannot see. That matches the report's hunch that it follows the
+     * on-screen key bar, which holds focus and so keeps the keyboard open.
+     *
+     * `visualViewport` is the only thing that reports the keyboard, so the
+     * clamp is written against it and removed again when it retracts. */
+    /** Never measure against a height this function itself set — that feeds
+     * back, and the box then ratchets smaller (or refuses to grow again) one
+     * event at a time. Clear first, measure what the stylesheet really gives
+     * us, then decide. The arithmetic lives in lib/terminalViewport.ts. */
+    const clampToVisibleViewport = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+
+      host.style.removeProperty('height');
+      host.style.removeProperty('min-height');
+
+      const px = clampedTerminalHeight({
+        viewportHeight: vv.height,
+        hostTop: host.getBoundingClientRect().top,
+        naturalHeight: host.offsetHeight,
+      });
+      if (px === null) return;
+
+      host.style.height = `${px}px`;
+      // min-height too, or the `min-h-64` utility (16rem) silently wins and the
+      // bottom of the terminal stays under the keyboard on a small screen —
+      // which is the exact symptom this is here to remove.
+      host.style.minHeight = `${px}px`;
+    };
+
     const sendResize = () => {
+      clampToVisibleViewport();
+      fitNow();
+      // Only the REPORT is gated on the socket; the measurement above always
+      // happens, which is the whole point of the split.
       if (ws.readyState !== WebSocket.OPEN) return;
-      fit.fit();
       ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+    };
+
+    // visualViewport fires continuously while a keyboard animates in, and each
+    // event would otherwise cost a reflow plus a socket frame.
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(sendResize, 80);
     };
 
     wsRef.current = ws;
@@ -124,9 +197,13 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('online', onWake);
 
+    // Fit on open as well as on `ready`: the socket opening is the first moment
+    // a resize can actually be reported, and by then the layout has usually
+    // settled past whatever it measured during mount.
     ws.onopen = () => {
       retriesRef.current = 0;
       setStatus('connected');
+      sendResize();
     };
 
     ws.onmessage = (event) => {
@@ -178,11 +255,24 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     const observer = new ResizeObserver(() => sendResize());
     observer.observe(host);
 
+    // The element's own size covers most cases, but not the two that matter on
+    // a phone: the virtual keyboard (which changes no element's size at all)
+    // and a rotation (where the ResizeObserver can fire mid-transition, against
+    // dimensions that are about to change again).
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', scheduleResize);
+    vv?.addEventListener('scroll', scheduleResize);
+    window.addEventListener('orientationchange', scheduleResize);
+
     return () => {
       settled = true;
       clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('online', onWake);
+      clearTimeout(resizeTimer);
+      vv?.removeEventListener('resize', scheduleResize);
+      vv?.removeEventListener('scroll', scheduleResize);
+      window.removeEventListener('orientationchange', scheduleResize);
       observer.disconnect();
       inputDisposable.dispose();
       // Closing the socket detaches server-side; it does NOT stop the agent.
@@ -274,9 +364,12 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
       </div>
 
       {/* The terminal is inherently wide; it scrolls inside its own box so it
-          can never push the page sideways on a phone. */}
+          can never push the page sideways on a phone. Height and touch
+          behaviour live on .terminal-host in index.css — they need a @supports
+          fallback and a descendant selector, which a utility class cannot
+          express. See task 0064. */}
       <div className="overflow-hidden rounded-md border border-border bg-card p-2">
-        <div ref={hostRef} className="h-[60vh] min-h-64 w-full" />
+        <div ref={hostRef} className="terminal-host min-h-64 w-full" />
       </div>
     </div>
   );

@@ -195,7 +195,17 @@ const httpServer = http.createServer((req, res) => {
     req.on('end', () => {
       void (async () => {
         try {
-          const { content, meta } = JSON.parse(body) as { content: string; meta?: Record<string, string> };
+          // `content` is a string OR an array of MCP content blocks. It is
+          // passed through UNTRANSLATED: the router validated it (lib/content.ts
+          // rejects anything that is not a text or image block) and the block
+          // shape was chosen to be MCP's precisely so this hop does not have to
+          // convert. Re-deriving the shape here would be a second opinion about
+          // the wire format, in the one file that cannot be unit-tested against
+          // a real Claude Code.
+          const { content, meta } = JSON.parse(body) as {
+            content: unknown;
+            meta?: Record<string, string>;
+          };
           await mcp.notification({
             method: 'notifications/claude/channel',
             params: { content, meta },

@@ -168,7 +168,7 @@ Requires:
 - `PATCH /sessions/:id` — `{ name: string | null }` → `200` with the updated record. Renames the session; `null` or `""` clears the name. `400` if `name` is missing from the body, longer than 80 characters, or contains control characters. Allowed at any status — it touches no process. See "Naming sessions" below.
 - `POST /sessions/:id/resume` — relaunches a stopped session with its conversation intact → `202` with the record in `starting`. `409` if it is already running or has no resumable conversation, `501` if the agent type doesn't support it. See "Resuming a session after a restart" below.
 - `DELETE /sessions/:id` — stops the session, `204`.
-- `POST /webhooks/:sessionId` — `{ content: string, callback_url?: string, meta?: object }` → `202` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address.
+- `POST /webhooks/:sessionId` — `{ content: string | ContentBlock[], callback_url?: string, meta?: object }` → `202` with `{ eventId }` once the event is handed to the session. `404` if the session doesn't exist, `409` if it isn't running, `400` if `callback_url` is not an https URL to a public address. A body that isn't a JSON envelope is taken as the content verbatim, so `curl -d 'build failed'` works with no content-type. See "Content blocks" below for the array form.
 - `GET /sessions/:id/events` — recent events/replies for that session (useful when you didn't pass a `callback_url`).
 - `GET /clusters` — every cluster with its `memberIds`. `POST /clusters` — `{ name }` → `201`; `400` if the name is empty, over 60 characters, has control characters or is already taken. `PATCH /clusters/:id` — `{ name }` renames. `DELETE /clusters/:id` — `204`; its sessions keep running but leave the cluster. See "Clusters" below.
 - `PUT /sessions/:id/cluster` — `{ clusterId: string | null }` → `200` with the updated record. Puts the session in that cluster (moving it out of any other), or takes it out with `null`. `404` for an unknown cluster.
@@ -181,6 +181,40 @@ Requires:
 - `POST /auth/pin` — `{ pin }`, 6 digits → `201`. Sets or replaces the web UI PIN, invalidating every existing unlock. `POST /auth/pin/unlock` exchanges the PIN for an unlock cookie (`401` wrong, `429` locked out). `DELETE /auth/pin` removes it, `204`.
 
 Any request from a browser (cookie-authenticated) gets `423 Locked` while the UI PIN is unlocked; bearer-token calls are never affected.
+
+### Content blocks
+
+`content` is **either a string or an array of blocks**. The string form is not
+legacy and is not going away — it is what `curl -d 'text'` and the lenient
+raw-body path produce, and it stays the shape most senders use.
+
+```jsonc
+{
+  "content": [
+    { "type": "text",  "text": "here is the annotated screenshot" },
+    { "type": "image", "data": "iVBORw0KGgo…", "mimeType": "image/png" }
+  ]
+}
+```
+
+- The block shape is **MCP's**, not the Anthropic API's, because the hop that
+  carries these into a session is an MCP notification from `channelServer.ts`.
+  Blocks pass through untranslated.
+- `data` is **bare base64 — no `data:` prefix**, no whitespace, no base64url.
+  Each of those is a `400` with a message saying so, rather than being repaired.
+- `mimeType` must be one of `image/png`, `image/jpeg`, `image/gif`,
+  `image/webp`. **`image/svg+xml` is deliberately excluded**: an inline SVG can
+  carry script, and the web UI renders event content that arrived from an
+  external sender.
+- Caps: 64 kB per text block, 4 MB per image block (measured on the base64
+  string), 16 blocks, and an 8 MB request body — the body limit is the real
+  outer bound on one request.
+- Anything that isn't a text or image block is a `400`. An unknown block is
+  never forwarded half-understood.
+
+Both spellings are collapsed to one array by `toContentBlocks()` in
+`src/lib/content.ts`; consumers should use it rather than branching on the union
+themselves.
 
 ## How the Claude adapter works
 

@@ -59,10 +59,50 @@ export interface CreateSessionInput {
   metadata?: Record<string, string>;
 }
 
+/** One piece of an event's payload.
+ *
+ * The shape is MCP's, not the Anthropic API's — `{type:'image', data, mimeType}`
+ * rather than `{type:'image', source:{type:'base64', media_type, data}}` —
+ * because the transport that carries these into a session is an MCP
+ * notification from `channelServer.ts`. Matching the wire format we actually
+ * speak means blocks pass through untranslated; matching the API's would mean
+ * converting at the one hop that matters and getting to choose twice.
+ *
+ * Kept as a discriminated union on `type` so an unknown block from a future
+ * sender is a parse error at the edge rather than something that reaches the
+ * agent half-understood. */
+export interface TextContentBlock {
+  type: 'text';
+  text: string;
+}
+
+export interface ImageContentBlock {
+  type: 'image';
+  /** Base64, WITHOUT a `data:` prefix — the prefix is a browser URL syntax, not
+   * part of the encoding, and accepting both spellings means every consumer has
+   * to strip it. `lib/content.ts` rejects it with a message saying so. */
+  data: string;
+  /** e.g. `image/png`. Restricted to the formats a browser renders inline; see
+   * ALLOWED_IMAGE_MIME_TYPES. */
+  mimeType: string;
+}
+
+export type ContentBlock = TextContentBlock | ImageContentBlock;
+
+/** What a sender may put in `content`.
+ *
+ * A BARE STRING STAYS LEGAL, and that is the point of the union rather than a
+ * migration to blocks. Every sender written before this posts a string, the
+ * lenient raw-body path in routes/webhooks.ts produces one, and `curl -d 'text'`
+ * is the interface the landing page leads with. Consumers should not branch on
+ * it themselves — `toContentBlocks()` in lib/content.ts collapses both spellings
+ * to one array, in one place. */
+export type EventContent = string | ContentBlock[];
+
 export interface AdapterEvent {
   id: string;
   sessionId: string;
-  content: string;
+  content: EventContent;
   meta?: Record<string, string>;
   receivedAt: string;
 }
@@ -125,7 +165,7 @@ export interface ClusterPeer {
 }
 
 export interface WebhookEnvelope {
-  content: string;
+  content: EventContent;
   callback_url?: string;
   meta?: Record<string, string>;
 }

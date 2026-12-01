@@ -7,14 +7,17 @@ import { registerCallback } from '../delivery/callbackClient.js';
 import { SessionNotRunningError, ValidationError } from '../lib/errors.js';
 import { newEventId } from '../lib/ids.js';
 import { assertSafeCallbackUrl } from '../lib/safeFetch.js';
+import { EventContentSchema } from '../lib/content.js';
 import { config } from '../config.js';
 import type { AgentType } from '../types.js';
 
 const META_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const MAX_CONTENT_BYTES = 64 * 1024;
 
 const WebhookEnvelopeSchema = z.object({
-  content: z.string().min(1).max(MAX_CONTENT_BYTES),
+  // A bare string or an array of content blocks. lib/content.ts owns both
+  // spellings and their caps, so this route cannot drift from the type or from
+  // what the channel is able to carry.
+  content: EventContentSchema,
   callback_url: z.string().url().optional(),
   meta: z.record(z.string()).optional(),
 });
