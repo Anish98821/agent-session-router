@@ -10,9 +10,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BrandMark, Wordmark } from '@/components/Brand';
-import { logout } from '@/api';
+import { SignOutDialog } from '@/components/SignOutDialog';
 import { ROUTES, useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -33,6 +34,8 @@ export function AppShell({
   railOpen,
   onToggleRail,
   authRequired = false,
+  pinRequired = false,
+  onLock,
 }: {
   rail: React.ReactNode;
   children: React.ReactNode;
@@ -45,8 +48,13 @@ export function AppShell({
   /** Passed in rather than fetched here — this component owns no data
    * fetching, and that is what keeps the chrome testable in isolation. */
   authRequired?: boolean;
+  /** Whether a PIN is set, which is what makes "Lock" an option on sign out. */
+  pinRequired?: boolean;
+  /** Called once this browser's unlock is dropped, to show the lock screen. */
+  onLock?: () => void;
 }) {
   const { theme, toggle } = useTheme();
+  const [signOutOpen, setSignOutOpen] = useState(false);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -155,7 +163,7 @@ export function AppShell({
                 variant="ghost"
                 size="icon"
                 className="size-8 shrink-0 text-muted-foreground"
-                onClick={() => void logout()}
+                onClick={() => setSignOutOpen(true)}
                 aria-label="Sign out"
                 title="Sign out"
               >
@@ -176,6 +184,13 @@ export function AppShell({
 
         <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
       </div>
+
+      <SignOutDialog
+        open={signOutOpen}
+        onOpenChange={setSignOutOpen}
+        pinRequired={pinRequired}
+        onLocked={() => onLock?.()}
+      />
     </div>
   );
 }

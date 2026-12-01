@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { unlockWithPin } from '@/api';
-import { BrandMark } from '@/components/Brand';
+import { BrandLockup } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -66,10 +66,10 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     <div className="fixed inset-0 z-50 grid place-items-center bg-background p-4">
       <div className="w-full max-w-xs space-y-5 text-center">
         <div className="space-y-1.5">
-          {/* The mark, then the padlock. This screen covers the whole app, so
+          {/* The lockup, then the padlock. This screen covers the whole app, so
               without it the operator's only clue about what is asking for a PIN
               is the wording. */}
-          <BrandMark className="mx-auto size-9" />
+          <BrandLockup className="mx-auto mb-4 w-[200px]" />
           <Lock className="mx-auto size-5 text-muted-foreground" aria-hidden />
           <h1 className="label-eyebrow text-muted-foreground">Locked</h1>
           <p className="font-sans text-sm text-muted-foreground">Enter your PIN</p>

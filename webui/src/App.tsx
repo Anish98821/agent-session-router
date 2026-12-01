@@ -61,6 +61,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [pinRequired, setPinRequired] = useState(false);
   const [locked, setLocked] = useState(false);
   const [selectedProject, setSelectedProject] = useSelectedProject();
   const route = useRoute();
@@ -83,6 +84,7 @@ export function App() {
     authStatus().then(
       (s) => {
         setAuthRequired(s.required);
+        setPinRequired(s.pinRequired);
         if (s.pinRequired && !s.pinUnlocked) setLocked(true);
       },
       () => setAuthRequired(false),
@@ -160,6 +162,8 @@ export function App() {
     <ThemeProvider>
       <AppShell
         authRequired={authRequired}
+        pinRequired={pinRequired}
+        onLock={() => setLocked(true)}
         railOpen={railOpen}
         onToggleRail={() => setRailOpen((v) => !v)}
         onNewSession={newSessionAnywhere}
@@ -181,7 +185,10 @@ export function App() {
         }
       >
         {onSettings ? (
-          <SettingsPage onAuthChanged={(status) => setAuthRequired(status.required)} />
+          <SettingsPage onAuthChanged={(status) => {
+            setAuthRequired(status.required);
+            setPinRequired(status.pinRequired);
+          }} />
         ) : selectedId ? (
           // Keyed by session id so switching sessions remounts the pane,
           // discarding the previous session's composer state rather than

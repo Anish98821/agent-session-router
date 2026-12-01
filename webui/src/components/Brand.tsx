@@ -63,3 +63,23 @@ export function Brand({ className, markClassName }: { className?: string; markCl
     </span>
   );
 }
+
+/** The supplied stacked lockup (mark + "agent / session / router"), as on the
+ * README and the sign-in page. Images rather than mark + live text: the stacked
+ * setting is part of the artwork. Same two-file light/dark split as the mark. */
+export function BrandLockup({ className }: { className?: string }) {
+  return (
+    <>
+      <img
+        src="/brand/banner-on-dark.png"
+        alt="agent session router"
+        className={cn('hidden h-auto dark:block', className)}
+      />
+      <img
+        src="/brand/banner-on-light.png"
+        alt="agent session router"
+        className={cn('h-auto dark:hidden', className)}
+      />
+    </>
+  );
+}

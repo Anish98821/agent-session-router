@@ -32,6 +32,11 @@ function themeFromTokens(): Record<string, string> {
   };
 }
 
+/** Automatic retries after an unexpected drop, before falling back to the
+ * Reconnect button. Backoff 1s, 2s, 4s… capped at 15s. */
+const MAX_AUTO_RETRIES = 6;
+const retryDelay = (n: number) => Math.min(15_000, 1000 * 2 ** n);
+
 const STATUS_COPY: Record<Status, string> = {
   connecting: 'Connecting…',
   connected: 'Connected',
@@ -50,6 +55,8 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
   const [status, setStatus] = useState<Status>('connecting');
   const [detail, setDetail] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Consecutive failed auto-retries; reset whenever a socket opens.
+  const retriesRef = useRef(0);
   const { theme } = useTheme();
 
   // Kept in refs so the theme effect can re-skin a live terminal without
@@ -96,7 +103,31 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     };
 
     wsRef.current = ws;
-    ws.onopen = () => setStatus('connected');
+    // Set on unmount/re-run, on a real process exit and on a server-side
+    // refusal: those closes are expected and must not trigger a reconnect.
+    let settled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const reconnect = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(retryTimer);
+      setDetail(null);
+      setStatus('connecting');
+      setAttempt((a) => a + 1);
+    };
+    // Coming back to the tab or the network is when a dropped socket gets
+    // noticed, so retry right away instead of waiting out the backoff.
+    const onWake = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) reconnect();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+
+    ws.onopen = () => {
+      retriesRef.current = 0;
+      setStatus('connected');
+    };
 
     ws.onmessage = (event) => {
       const msg = JSON.parse(event.data as string) as {
@@ -113,15 +144,30 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
         term.write(msg.data);
       } else if (msg.type === 'exit') {
         term.write(`\r\n\x1b[90m[process exited with code ${msg.code}]\x1b[0m\r\n`);
+        settled = true;
         setStatus('closed');
       } else if (msg.type === 'error') {
+        // The server refused for a reason (e.g. no live process): retrying
+        // would get the same answer.
+        settled = true;
         setDetail(msg.message ?? null);
         setStatus('error');
       }
     };
 
-    ws.onerror = () => setStatus('error');
-    ws.onclose = () => setStatus((s) => (s === 'error' ? s : 'closed'));
+    ws.onerror = () => {
+      if (!settled) setStatus('error');
+    };
+    ws.onclose = () => {
+      if (settled) return;
+      if (retriesRef.current < MAX_AUTO_RETRIES) {
+        setStatus('connecting');
+        retryTimer = setTimeout(reconnect, retryDelay(retriesRef.current));
+        retriesRef.current += 1;
+      } else {
+        setStatus((s) => (s === 'error' ? s : 'closed'));
+      }
+    };
 
     const inputDisposable = term.onData((data) => {
       if (ws.readyState === WebSocket.OPEN) {
@@ -133,6 +179,10 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
     observer.observe(host);
 
     return () => {
+      settled = true;
+      clearTimeout(retryTimer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('online', onWake);
       observer.disconnect();
       inputDisposable.dispose();
       // Closing the socket detaches server-side; it does NOT stop the agent.
@@ -181,6 +231,7 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
             size="sm"
             className="h-7"
             onClick={() => {
+              retriesRef.current = 0;
               setDetail(null);
               setStatus('connecting');
               setAttempt((a) => a + 1);
