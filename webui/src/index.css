@@ -266,3 +266,12 @@
     display: none;
   }
 }
+
+/* A lit cluster link: the dashes travel, so "a message is crossing here" reads
+   without adding colour. Offset equals one dash+gap (4+3) for a seamless loop.
+   Used via motion-safe:, so reduced-motion users get a static dashed line. */
+@keyframes cluster-flow {
+  to {
+    stroke-dashoffset: -7;
+  }
+}

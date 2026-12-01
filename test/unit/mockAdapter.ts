@@ -28,6 +28,9 @@ export class MockAdapter implements SessionAdapter {
   public resumableSessions = new Set<string>();
   /** Set to make resume() reject, exercising the failed-relaunch path. */
   public resumeError: Error | null = null;
+  /** Echo a reply to every delivered event (the default). Turned off by tests
+   * that need deliveries without the reply path firing. */
+  public autoReply = true;
 
   async create(_input: CreateSessionInput, sessionId: string): Promise<AdapterHandle> {
     this.created.push(_input.workDir);
@@ -40,7 +43,7 @@ export class MockAdapter implements SessionAdapter {
     this.delivered.push(event);
     // Synthesize a reply so tests can exercise the reply/callback path too.
     const cb = this.replyCallbacks.get(handle.sessionId);
-    if (cb) {
+    if (cb && this.autoReply) {
       cb({
         id: `rep_${event.id}`,
         sessionId: handle.sessionId,

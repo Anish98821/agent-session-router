@@ -41,6 +41,8 @@ interface ClaudeHandleState {
   terminal: TerminalSession;
   /** Secret this session's channel subprocess presents on /internal replies. */
   channelToken: string;
+  /** Secret the router presents to the channel subprocess on /inject. */
+  injectToken: string;
 }
 
 const HEALTH_POLL_INTERVAL_MS = 250;
@@ -150,6 +152,7 @@ export class ClaudeAdapter implements SessionAdapter {
     // token was handed to a process that is gone, and a resumed session should
     // not inherit a credential whose exposure history we can't reason about.
     const channelToken = crypto.randomBytes(32).toString('hex');
+    const injectToken = crypto.randomBytes(32).toString('hex');
     // Rewritten every launch too — the port is freshly allocated, so the
     // config from the previous run points the channel at the wrong place.
     const { path: mcpConfigPath } = writeMcpConfig(sessionDir, {
@@ -157,6 +160,7 @@ export class ClaudeAdapter implements SessionAdapter {
       channelPort: port,
       callbackBaseUrl: this.callbackBaseUrl,
       channelToken,
+      injectToken,
     });
 
     let exited = false;
@@ -213,7 +217,7 @@ export class ClaudeAdapter implements SessionAdapter {
 
     // Note the token is kept here and deliberately NOT put on ClaudeAdapterInfo,
     // which is serialised into the session record and returned by GET /sessions.
-    const state: ClaudeHandleState = { sessionId, port, process: child, mcpConfigPath, terminal, channelToken };
+    const state: ClaudeHandleState = { sessionId, port, process: child, mcpConfigPath, terminal, channelToken, injectToken };
     this.states.set(sessionId, state);
 
     const info: ClaudeAdapterInfo = { channelPort: port, pid: child.pid, mcpConfigPath, claudeSessionId };
@@ -226,8 +230,12 @@ export class ClaudeAdapter implements SessionAdapter {
 
     const res = await fetch(`http://127.0.0.1:${state.port}/inject`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ content: event.content, meta: event.meta }),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${state.injectToken}` },
+      // event_id rides along so the agent can name the event in `reply` — the
+      // only way a reply gets correlated with what it answers, which routing a
+      // cluster reply back to its sender depends on. Ours wins over a
+      // same-named key a webhook sender put in meta.
+      body: JSON.stringify({ content: event.content, meta: { ...event.meta, event_id: event.id } }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {

@@ -23,6 +23,13 @@ export class SessionRegistry {
   private readonly pending = new Map<string, Promise<void>>();
   private readonly store: PersistenceStore;
   private saveTimer: NodeJS.Timeout | null = null;
+  /** Extra consumers of agent replies, beyond the event store and callback
+   * delivery. The cluster service uses it to route a reply to a message from
+   * another session back to that session. */
+  private readonly replyListeners = new Set<(reply: ReplyEvent) => void>();
+  /** Called once a session reaches `running` (create or resume). The cluster
+   * service uses it to brief a session that starts up already in a cluster. */
+  private readonly runningListeners = new Set<(record: SessionRecord) => void>();
 
   private readonly allowedRoots: string[];
 
@@ -261,8 +268,25 @@ export class SessionRegistry {
       adapter.onReply(handle, (reply: ReplyEvent) => {
         this.eventStore.recordReply(reply);
         void deliverReply(reply);
+        for (const listener of this.replyListeners) {
+          try {
+            listener(reply);
+          } catch (err) {
+            logger.warn('Reply listener threw', { sessionId: id, error: String(err) });
+          }
+        }
       });
       this.patch(id, { status: 'running', adapterInfo: handle.info });
+      const running = this.records.get(id);
+      if (running) {
+        for (const listener of this.runningListeners) {
+          try {
+            listener(running);
+          } catch (err) {
+            logger.warn('Running listener threw', { sessionId: id, error: String(err) });
+          }
+        }
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       logger.warn('Session failed to start', { sessionId: id, error: message });
@@ -325,6 +349,32 @@ export class SessionRegistry {
     delete metadata.name;
 
     this.patch(id, { name: next, metadata });
+    return this.get(id);
+  }
+
+  /** Subscribes to sessions reaching `running`. Returns the unsubscribe. */
+  addRunningListener(listener: (record: SessionRecord) => void): () => void {
+    this.runningListeners.add(listener);
+    return () => this.runningListeners.delete(listener);
+  }
+
+  /** Subscribes to every reply from every session. Returns the unsubscribe. */
+  addReplyListener(listener: (reply: ReplyEvent) => void): () => void {
+    this.replyListeners.add(listener);
+    return () => this.replyListeners.delete(listener);
+  }
+
+  /**
+   * Puts a session in a cluster, or takes it out with `undefined`.
+   *
+   * Bookkeeping like `rename`, so it works at any status: arranging stopped
+   * sessions into a cluster before resuming them is a normal thing to do.
+   * Whether the cluster exists is the caller's check (ClusterService), since
+   * the registry knows nothing about clusters beyond the id on the record.
+   */
+  setCluster(id: string, clusterId: string | undefined): SessionRecord {
+    this.get(id);
+    this.patch(id, { clusterId });
     return this.get(id);
   }
 

@@ -20,7 +20,7 @@ const API_TARGET = `http://127.0.0.1:${process.env.ROUTER_PORT ?? 4500}`;
 // hitting Vite's own dev server instead of Express — so the Sign-out control
 // never appears and a 401 redirect lands on a 404. Dev-only, but invisible
 // until someone develops with auth on.
-const apiRoutes = ['/sessions', '/webhooks', '/fs', '/health', '/internal', '/auth', '/login', '/logout'];
+const apiRoutes = ['/sessions', '/webhooks', '/fs', '/health', '/internal', '/clusters', '/auth', '/login', '/logout'];
 
 const webuiSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'webui/src');
 

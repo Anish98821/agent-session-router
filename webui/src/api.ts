@@ -4,12 +4,21 @@
 export type {
   AdapterEvent,
   AgentType,
+  Cluster,
+  ClusterMessage,
+  ClusterSummary,
   ReplyEvent,
   SessionRecord,
   SessionStatus,
 } from '../../src/types.js';
 
-import type { AgentType, SessionRecord, SessionStatus } from '../../src/types.js';
+import type {
+  AgentType,
+  ClusterMessage,
+  ClusterSummary,
+  SessionRecord,
+  SessionStatus,
+} from '../../src/types.js';
 
 /** Shape returned by GET /sessions/:id/events (src/routes/status.ts). */
 export interface SessionEventsResponse {
@@ -264,3 +273,42 @@ export function browse(path: string | null, showHidden: boolean): Promise<Browse
 }
 
 export type { SessionStatus as Status };
+
+// ── Clusters ────────────────────────────────────────────────────────────
+// Only the operator manages clusters; agents see their side through the
+// channel's cluster_members / send_to tools, never through these routes.
+
+const JSON_HEADERS = { 'content-type': 'application/json' };
+
+export function listClusters(): Promise<ClusterSummary[]> {
+  return api<ClusterSummary[]>('/clusters');
+}
+
+export function createCluster(name: string): Promise<ClusterSummary> {
+  return api<ClusterSummary>('/clusters', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ name }) });
+}
+
+export function renameCluster(id: string, name: string): Promise<ClusterSummary> {
+  return api<ClusterSummary>(`/clusters/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deleteCluster(id: string): Promise<null> {
+  return api<null>(`/clusters/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getClusterMessages(id: string): Promise<ClusterMessage[]> {
+  return api<ClusterMessage[]>(`/clusters/${encodeURIComponent(id)}/messages`);
+}
+
+/** Puts a session in a cluster, or takes it out with `null`. */
+export function setSessionCluster(sessionId: string, clusterId: string | null): Promise<SessionRecord> {
+  return api<SessionRecord>(`/sessions/${encodeURIComponent(sessionId)}/cluster`, {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ clusterId }),
+  });
+}

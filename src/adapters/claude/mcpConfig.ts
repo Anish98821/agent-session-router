@@ -35,6 +35,12 @@ export interface McpConfigOptions {
    * env in this file is the only channel we have to give it a credential —
    * without one, turning on auth would silently 401 every reply. */
   channelToken: string;
+  /** The other direction: the secret the ROUTER presents on `POST /inject`.
+   * Without it any local process — including every other agent session, all
+   * of which have Bash — could push events straight into this session past the
+   * router's auth, scopes and event log. Separate from `channelToken` so the
+   * two directions can't be confused for each other. */
+  injectToken: string;
 }
 
 export interface WrittenMcpConfig {
@@ -58,6 +64,7 @@ export function writeMcpConfig(sessionDir: string, options: McpConfigOptions): W
           ROUTER_CALLBACK_BASE_URL: options.callbackBaseUrl,
           ROUTER_SESSION_ID: options.sessionId,
           ROUTER_CHANNEL_TOKEN: options.channelToken,
+          ROUTER_INJECT_TOKEN: options.injectToken,
         },
       },
     },
