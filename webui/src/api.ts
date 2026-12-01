@@ -189,6 +189,12 @@ export function clearToken(): Promise<null> {
   return api<null>('/auth/token', { method: 'DELETE' });
 }
 
+/** Drops this browser's PIN unlock; the key cookie stays. The caller shows the
+ * lock screen itself rather than waiting for the next 423. */
+export async function lockUi(): Promise<void> {
+  await fetch('/auth/pin/lock', { method: 'POST' });
+}
+
 export async function logout(): Promise<void> {
   await fetch('/logout', { method: 'POST' });
   window.location.assign('/login');

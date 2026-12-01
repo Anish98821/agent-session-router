@@ -18,6 +18,13 @@ type ClientMessage =
 
 const TERMINAL_PATH = /^\/sessions\/([^/]+)\/terminal$/;
 
+/** Heartbeat interval. Cloudflare (and most proxies) drop a WebSocket that
+ * carries nothing for ~100s, and a terminal waiting on an agent is often
+ * silent for longer than that. A protocol ping every 25s keeps it open; a
+ * missed pong by the next tick means the peer is gone, so the socket is
+ * terminated rather than left half-open. */
+export const TERMINAL_PING_MS = 25_000;
+
 /** Rejects an upgrade with a real HTTP status.
  *
  * Accepting the socket and then closing it would leave the browser showing a
@@ -181,6 +188,20 @@ function handleConnection(
     rows: attachment.rows,
   });
 
+  let alive = true;
+  ws.on("pong", () => {
+    alive = true;
+  });
+  const heartbeat = setInterval(() => {
+    if (!alive) {
+      ws.terminate();
+      return;
+    }
+    alive = false;
+    ws.ping();
+  }, TERMINAL_PING_MS);
+  heartbeat.unref?.();
+
   ws.on("message", (raw) => {
     let msg: ClientMessage;
     try {
@@ -193,6 +214,7 @@ function handleConnection(
   });
 
   ws.on("close", () => {
+    clearInterval(heartbeat);
     // Detach only. The agent keeps running — closing a tab must not stop work.
     attachment.detach();
     logger.info("Terminal detached", { sessionId });
@@ -200,6 +222,7 @@ function handleConnection(
 
   ws.on("error", (err) => {
     logger.warn("Terminal socket error", { sessionId, error: String(err) });
+    clearInterval(heartbeat);
     attachment.detach();
   });
 }

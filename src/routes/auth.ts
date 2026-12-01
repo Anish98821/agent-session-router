@@ -41,6 +41,7 @@ const KEYS_PATH = '/auth/keys';
 const TOKEN_PATH = '/auth/token';
 const PIN_PATH = '/auth/pin';
 const PIN_UNLOCK_PATH = '/auth/pin/unlock';
+const PIN_LOCK_PATH = '/auth/pin/lock';
 
 /** 423 Locked, not 401.
  *
@@ -94,17 +95,15 @@ const LOGIN_PAGE = `<!doctype html>
          background:#0a0c10; color:#e8ecf2; padding:1rem; }
   @media (prefers-color-scheme: light) { body { background:#fbfcfd; color:#0f141a; } }
   form { width:min(22rem,100%); display:grid; gap:.75rem; justify-items:stretch; }
-  /* The mark, served from /brand — which is mounted AHEAD of the auth gate
+  /* The lockup (mark + stacked wordmark), served from /brand — which is mounted AHEAD of the auth gate
      precisely so this page can load it without a credential. Two files rather
      than one plus filter:invert, which would turn the blue node orange. */
-  .mark { width:44px; height:44px; justify-self:center; margin-bottom:.25rem; }
+  .mark { width:200px; height:auto; justify-self:center; margin-bottom:.75rem; }
   .on-light { display:none; }
   @media (prefers-color-scheme: light) {
     .on-dark { display:none; }
     .on-light { display:block; }
   }
-  h1 { font-size:.95rem; letter-spacing:-.01em; margin:0 0 .5rem; font-weight:600;
-       text-align:center; }
   input,button { font:inherit; padding:.6rem .7rem; border-radius:.4rem;
                  border:1px solid color-mix(in srgb, currentColor 22%, transparent);
                  background:transparent; color:inherit; }
@@ -113,9 +112,8 @@ const LOGIN_PAGE = `<!doctype html>
   p { margin:0; min-height:1.2em; font-size:.8rem; color:#f87171; }
 </style></head>
 <body><form method="POST" action="/login">
-  <img class="mark on-dark" src="/brand/icon-on-dark.png" alt="" width="44" height="44">
-  <img class="mark on-light" src="/brand/icon-on-light.png" alt="" width="44" height="44">
-  <h1>agent-session-router</h1>
+  <img class="mark on-dark" src="/brand/banner-on-dark.png" alt="agent session router" width="200" height="98">
+  <img class="mark on-light" src="/brand/banner-on-light.png" alt="agent session router" width="200" height="98">
   <input type="password" name="token" placeholder="access token" autofocus
          autocomplete="current-password" aria-label="Access token">
   <button type="submit"><span>Sign in</span></button>
@@ -205,6 +203,7 @@ export function buildAuthGate(
    * reaching here, so there is nothing in /assets to withhold from them. */
   const pinExempt = (pathname: string) =>
     pathname === PIN_UNLOCK_PATH ||
+    pathname === PIN_LOCK_PATH ||
     pathname === '/auth/status' ||
     pathname === '/logout' ||
     pathname.startsWith('/assets/');
@@ -345,6 +344,14 @@ export function buildAuthGate(
 
     res.cookie(PIN_COOKIE, cookie, cookieOptions(req));
     res.json({ unlocked: true });
+  });
+
+  /** Lock this browser now, without signing out: drops only the unlock cookie,
+   * so the key cookie stays and the PIN gets you straight back in. Exempt from
+   * the PIN gate — locking an already-locked browser is a harmless no-op. */
+  router.post(PIN_LOCK_PATH, (req, res) => {
+    res.clearCookie(PIN_COOKIE, { ...cookieOptions(req), maxAge: undefined });
+    res.status(204).end();
   });
 
   /** Set or replace the PIN. Admin only — it is reached through the normal gate,
