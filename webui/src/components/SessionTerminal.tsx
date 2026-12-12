@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { Keyboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { TERMINAL_KEYS } from '@/components/terminalKeys';
 import { clampedTerminalHeight } from '@/lib/terminalViewport';
@@ -330,37 +331,8 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
             Reconnect
           </Button>
         )}
-      </div>
-
-      {/* Keys a phone keyboard cannot send. Scrolls inside its own container
-          so it never widens the page at the 320px floor. */}
-      <div
-        className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5"
-        role="group"
-        aria-label="Terminal keys"
-      >
-        {TERMINAL_KEYS.map((key) => (
-          <button
-            key={key.label}
-            type="button"
-            title={key.title}
-            aria-label={key.title}
-            // Keep focus in the terminal: on a phone, blurring dismisses the
-            // on-screen keyboard, and on desktop it would swallow the next
-            // keystroke.
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => sendKey(key.seq)}
-            disabled={status !== 'connected'}
-            className={cn(
-              'shrink-0 rounded-md border border-border bg-card px-2.5 text-xs',
-              'h-9 sm:h-7 sm:px-2',
-              'hover:bg-accent active:bg-accent disabled:opacity-40',
-              key.wide && 'font-medium',
-            )}
-          >
-            {key.label}
-          </button>
-        ))}
+        <span className="flex-1" />
+        <ShortcutsMenu disabled={status !== 'connected'} onSend={sendKey} />
       </div>
 
       {/* The terminal is inherently wide; it scrolls inside its own box so it
@@ -371,6 +343,86 @@ export function SessionTerminal({ sessionId }: { sessionId: string }) {
       <div className="overflow-hidden rounded-md border border-border bg-card p-2">
         <div ref={hostRef} className="terminal-host min-h-64 w-full" />
       </div>
+    </div>
+  );
+}
+
+/** The on-screen keys, tucked behind one button: keys a phone keyboard cannot
+ * send, each with what it does. A light popover rather than a modal dialog, so
+ * it can stay open while you press several keys, and every key keeps focus in
+ * the terminal (on a phone, blurring would dismiss the on-screen keyboard). */
+function ShortcutsMenu({ disabled, onSend }: { disabled: boolean; onSend: (seq: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(e: PointerEvent) {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Keyboard className="size-3.5" />
+        Shortcuts
+      </Button>
+      {open && (
+        <div
+          role="group"
+          aria-label="Keyboard shortcuts"
+          className={cn(
+            'absolute right-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border',
+            'bg-popover p-1.5 text-popover-foreground shadow-xl',
+          )}
+        >
+          <p className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">Keyboard shortcuts</p>
+          <ul className="max-h-80 overflow-y-auto">
+            {TERMINAL_KEYS.map((key) => {
+              const action = key.title.split(' — ')[1] ?? key.title;
+              return (
+                <li key={key.label}>
+                  <button
+                    type="button"
+                    title={key.title}
+                    aria-label={key.title}
+                    disabled={disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onSend(key.seq)}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm',
+                      'hover:bg-accent active:bg-accent disabled:opacity-40 max-sm:py-2.5',
+                    )}
+                  >
+                    <kbd className="min-w-14 shrink-0 rounded border border-border bg-card px-1.5 py-0.5 text-center font-sans text-[11px] font-medium">
+                      {key.label}
+                    </kbd>
+                    <span className="truncate text-muted-foreground first-letter:uppercase">{action}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

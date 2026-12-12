@@ -23,6 +23,8 @@ function notify() {
 export const ROUTES = {
   dashboard: '/',
   settings: '/settings',
+  /** Every session. Not `/sessions`: that is the REST API. */
+  history: '/history',
 } as const;
 
 /** A session's own address. Singular on purpose: `/sessions` is the REST API,

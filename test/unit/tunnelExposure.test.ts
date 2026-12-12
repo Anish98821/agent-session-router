@@ -109,7 +109,7 @@ describe('bootstrap behind a tunnel', () => {
   });
 });
 
-describe('disabling auth behind a tunnel', () => {
+describe('authentication cannot be turned off', () => {
   let dataDir: string;
   let app: ReturnType<typeof buildServer>;
   let adminToken: string;
@@ -122,29 +122,36 @@ describe('disabling auth behind a tunnel', () => {
   });
   afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
-  it('is allowed from a genuinely local, unexposed router', async () => {
+  it('has no route that turns it off', async () => {
     const res = await request(app).delete('/auth/token').set('authorization', `Bearer ${adminToken}`);
-    expect(res.status).toBe(204);
-  });
-
-  it('is refused once the router has been reached through a tunnel', async () => {
-    // Otherwise: switch auth off from your own browser, and the bootstrap above
-    // is then open to the whole internet. That chain is the actual hole.
-    await request(app).get('/health').set('cf-connecting-ip', '203.0.113.9');
-
-    const res = await request(app).delete('/auth/token').set('authorization', `Bearer ${adminToken}`);
-    expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/proxy or tunnel/i);
-
-    // And the key still works, i.e. nothing was half-applied.
+    expect(res.status).toBe(404);
+    // And the key still works, i.e. nothing was cleared.
     expect((await request(app).get('/sessions').set('authorization', `Bearer ${adminToken}`)).status).toBe(200);
+    expect((await request(app).get('/sessions')).status).toBe(401);
+  });
+});
+
+describe('a router with no key yet', () => {
+  let dataDir: string;
+  let app: ReturnType<typeof buildServer>;
+
+  beforeEach(() => {
+    dataDir = tmpDir();
+    app = buildServer({ dataDir, adapters: freshAdapters() });
+  });
+  afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+  it('refuses anything that arrives through a tunnel', async () => {
+    const res = await request(app).get('/sessions').set('cf-connecting-ip', '203.0.113.9');
+    expect(res.status).toBe(403);
   });
 
-  it('is refused for a request that itself arrived through the tunnel', async () => {
-    const res = await request(app)
-      .delete('/auth/token')
-      .set('authorization', `Bearer ${adminToken}`)
-      .set('x-forwarded-for', '203.0.113.9');
-    expect(res.status).toBe(409);
+  it('stays refused for local requests once a tunnel has been seen', async () => {
+    await request(app).get('/health').set('x-forwarded-for', '203.0.113.9');
+    expect((await request(app).get('/sessions')).status).toBe(403);
+  });
+
+  it('still answers this machine, so the first key can be made', async () => {
+    expect((await request(app).get('/sessions')).status).toBe(200);
   });
 });

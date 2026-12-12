@@ -17,20 +17,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { basename } from '@/lib/paths';
-
-function parseMetadata(text: string): Record<string, string> {
-  const metadata: Record<string, string> = {};
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const idx = trimmed.indexOf('=');
-    if (idx === -1) continue;
-    metadata[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1).trim();
-  }
-  return metadata;
-}
 
 interface Props {
   open: boolean;
@@ -46,7 +32,6 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
   const [agentType, setAgentType] = useState<AgentType>('claude');
   const [workDir, setWorkDir] = useState('');
   const [name, setName] = useState('');
-  const [metadata, setMetadata] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [browseOpen, setBrowseOpen] = useState(false);
 
@@ -64,7 +49,6 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
     setAgentType('claude');
     setWorkDir(defaultWorkDir ?? '');
     setName('');
-    setMetadata('');
     setError(null);
   }, [open, defaultWorkDir]);
 
@@ -73,6 +57,10 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
     if (creating) return;
     if (!workDir.trim()) {
       setError('Pick a working directory first.');
+      return;
+    }
+    if (!name.trim()) {
+      setError('Give the session a name.');
       return;
     }
     setError(null);
@@ -86,10 +74,7 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
       const record = await createSession({
         agentType,
         workDir: workDir.trim(),
-        // Omitted rather than sent empty, so an untouched field is indistinguishable
-        // from one that was never there — the server treats both as unnamed anyway.
-        name: name.trim() || undefined,
-        metadata: parseMetadata(metadata),
+        name: name.trim(),
       });
       toast.success('Session starting');
       onCreated(record);
@@ -139,7 +124,7 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
                   </SelectItem>
                   <SelectItem value="codex" disabled>
                     Codex
-                    <span className="text-xs text-muted-foreground">soon</span>
+                    <span className="text-xs text-muted-foreground">coming soon</span>
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -172,38 +157,16 @@ export function NewSessionDialog({ open, onClose, onCreated, defaultWorkDir }: P
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="name">
-                Name{' '}
-                <span className="font-sans font-normal text-muted-foreground">optional</span>
-              </Label>
+              <Label htmlFor="name">Name</Label>
               <Input
                 id="name"
                 name="name"
-                // The placeholder is the label this session would get if left
-                // blank, so the field explains the fallback instead of
-                // documenting it somewhere nobody reads.
-                placeholder={workDir.trim() ? basename(workDir.trim()) : 'What is this session for?'}
+                placeholder="What is this session for?"
+                required
                 maxLength={80}
                 disabled={creating}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="metadata">
-                Metadata{' '}
-                <span className="font-sans font-normal text-muted-foreground">optional</span>
-              </Label>
-              <Textarea
-                id="metadata"
-                name="metadata"
-                rows={3}
-                placeholder={'owner=anish\nenv=dev'}
-                disabled={creating}
-                value={metadata}
-                onChange={(e) => setMetadata(e.target.value)}
-                className="text-xs"
               />
             </div>
 

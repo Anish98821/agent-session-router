@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { config as routerConfig } from '../../config.js';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -65,6 +66,8 @@ export function writeMcpConfig(sessionDir: string, options: McpConfigOptions): W
           ROUTER_SESSION_ID: options.sessionId,
           ROUTER_CHANNEL_TOKEN: options.channelToken,
           ROUTER_INJECT_TOKEN: options.injectToken,
+          // Clusters are shelved by default; the channel hides its tools unless on.
+          ...(routerConfig.clustersEnabled ? { ROUTER_CLUSTERS: '1' } : {}),
         },
       },
     },

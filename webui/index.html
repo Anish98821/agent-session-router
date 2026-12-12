@@ -4,12 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>agent-session-router</title>
-  <!-- Matches the site: the favicon follows the browser chrome's colour
-       scheme, not the app theme, because that is what the tab is drawn on.
-       Served from /brand, which sits ahead of the auth gate. -->
-  <link rel="icon" type="image/png" href="/brand/icon-on-light.png" media="(prefers-color-scheme: light)" />
-  <link rel="icon" type="image/png" href="/brand/icon-on-dark.png" media="(prefers-color-scheme: dark)" />
-  <link rel="apple-touch-icon" href="/brand/icon-on-light.png" />
+  <!-- The tile carries its own background, so one file works on light and
+       dark tabs. Served from /brand, which sits ahead of the auth gate. -->
+  <link rel="icon" type="image/png" href="/brand/icon-tile.png" />
+  <link rel="apple-touch-icon" href="/brand/icon-tile.png" />
 </head>
 <body>
   <div id="root"></div>

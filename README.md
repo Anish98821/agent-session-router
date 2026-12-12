@@ -25,17 +25,19 @@
 - **Replies out.** Pass a `callback_url` and the agent's answer is posted back to it.
 - **A web UI for you.** Every session grouped by project, with a live terminal,
   an activity log and one-click resume after a restart.
-- **Sessions that talk.** Put sessions in a cluster and they can message each
-  other, with the router in the middle and loop guards on.
 
 ## Install
 
 ```bash
 npm install -g agent-session-router
-agent-session-router
+asr init     # once: creates your admin key and prints it
+asr start    # the router and web UI
 ```
 
-The web UI is at `http://127.0.0.1:4500`. You need Node 20+ and the `claude` CLI
+`asr` is the command; `agent-session-router` also works if another tool already
+owns `asr` on your PATH.
+
+The web UI is at `http://localhost:4500`; sign in with the key `asr init` printed. You need Node 20+ and the `claude` CLI
 on `PATH`, signed in to an account with
 [Channels](https://code.claude.com/docs/en/channels). On Linux, `node-pty`
 compiles from source, so install `python3` and `build-essential` first.
@@ -71,7 +73,6 @@ The event lands in the session as a channel message. Send a JSON body with a
 | `DELETE /sessions/:id` | Stop a session |
 | `POST /webhooks/:sessionId` | Deliver an event (text, or text and images) |
 | `GET /sessions/:id/events` | Recent events and replies |
-| `/clusters` | Create, rename and delete clusters, and read their messages |
 | `/auth/*` | Access keys and the web UI PIN |
 
 Request and response shapes are in the
@@ -88,16 +89,21 @@ in the [user manual](https://github.com/Anish98821/agent-session-router/blob/mai
 ## CLI reference
 
 ```
-agent-session-router [options]
+asr                                 help
+asr init [--new-key] [--data-dir <path>]
+                                    first-time setup; --new-key mints another admin key
+asr keys [list|create|rotate|revoke]
+                                    manage access keys (see asr keys --help)
+asr start [options]                 start the router
   --port <n>                        default 4500
   --host <addr>                     default 127.0.0.1
-  --auth-token <secret>             require this token on every request
+  --auth-token <secret>             use this token instead of the stored keys
   --allowed-roots <paths>           folders sessions may run in (default: home)
   --data-dir <path>                 default ~/.agent-session-router
   --callback-base-url <url>         default http://127.0.0.1:<port>
   --channel-health-timeout-ms <ms>  default 45000
   -h, --help
-  -v, --version
+asr version
 ```
 
 Each flag sets the matching `ROUTER_*` env var. To run a second instance, pass both

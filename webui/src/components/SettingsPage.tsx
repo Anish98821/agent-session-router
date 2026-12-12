@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, KeyRound, Loader2, Lock, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, Copy, KeyRound, Loader2, Lock, Plus, RotateCw, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import { authStatus, clearPin, clearToken, createKey, listKeys, revokeKey, setPin } from '@/api';
+import { authStatus, clearPin, createKey, listKeys, revokeKey, rotateKey, setPin } from '@/api';
 import type { ApiKey, AuthStatus, KeyScope } from '@/api';
 import {
   AlertDialog,
@@ -65,7 +65,8 @@ export function SettingsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<ApiKey | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [pendingRotate, setPendingRotate] = useState<ApiKey | null>(null);
+  const [revealed, setRevealed] = useState<{ token: string; key: ApiKey } | null>(null);
   const [confirmClearPin, setConfirmClearPin] = useState(false);
 
   /**
@@ -123,27 +124,15 @@ export function SettingsPage({
       <div className="divide-y divide-border">
         <Section title="API keys">
           <Card>
-            <ToggleRow
-              icon={ShieldCheck}
-              title="Require a key"
-              detail={
-                envManaged ? (
-                  <>
-                    Managed by <code>ROUTER_AUTH_TOKEN</code>
-                  </>
-                ) : status?.required ? (
-                  'Every request needs a key'
-                ) : (
-                  'Anyone on this machine has full access'
-                )
-              }
-              warn={status !== null && !status.required}
-              checked={!!status?.required}
-              disabled={busy || envManaged || status === null}
-              // On: the first key is what switches auth on. Off: confirm first.
-              onCheckedChange={(on) => (on ? setCreateOpen(true) : setConfirmClear(true))}
-            />
-            {status?.required && !envManaged && (
+            {envManaged && (
+              <p className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
+                <ShieldCheck className="size-4 shrink-0" />
+                <span>
+                  Managed by <code>ROUTER_AUTH_TOKEN</code>
+                </span>
+              </p>
+            )}
+            {status !== null && !envManaged && (
               <>
                 <CardHead
                   title={`${keys.length} key${keys.length === 1 ? '' : 's'}`}
@@ -166,6 +155,9 @@ export function SettingsPage({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="truncate text-sm font-medium">{key.name}</span>
+                            {key.primary && (
+                              <span className="shrink-0 rounded bg-foreground/10 px-1.5 text-[10px] font-medium">Main</span>
+                            )}
                             <span className="shrink-0 rounded border border-border px-1.5 text-[10px] text-muted-foreground">
                               {SCOPES[key.scope].label}
                             </span>
@@ -186,18 +178,32 @@ export function SettingsPage({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                          disabled={busy || isLastAdmin}
-                          onClick={() => setPendingRevoke(key)}
-                          aria-label={
-                            isLastAdmin
-                              ? `Cannot revoke ${key.name} — it is the last admin key`
-                              : `Revoke ${key.name}`
-                          }
-                          title={isLastAdmin ? 'Create another admin key first' : 'Revoke'}
+                          className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                          disabled={busy}
+                          onClick={() => setPendingRotate(key)}
+                          aria-label={`Rotate ${key.name}`}
+                          title="Rotate"
                         >
-                          <Trash2 className="size-3.5" />
+                          <RotateCw className="size-3.5" />
                         </Button>
+                        {/* The main key is never revoked, so there is always a way in. */}
+                        {!key.primary && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                            disabled={busy || isLastAdmin}
+                            onClick={() => setPendingRevoke(key)}
+                            aria-label={
+                              isLastAdmin
+                                ? `Cannot revoke ${key.name} — it is the last admin key`
+                                : `Revoke ${key.name}`
+                            }
+                            title={isLastAdmin ? 'Create another admin key first' : 'Revoke'}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        )}
                       </li>
                     );
                   })}
@@ -276,18 +282,25 @@ export function SettingsPage({
       />
 
       <Danger
-        open={confirmClear}
-        onOpenChange={setConfirmClear}
-        title="Turn off authentication?"
+        open={pendingRotate !== null}
+        onOpenChange={(next) => !next && setPendingRotate(null)}
+        title={`Rotate “${pendingRotate?.name ?? ''}”?`}
         points={[
-          `All ${keys.length} key${keys.length === 1 ? ' is' : 's are'} deleted. This can't be undone.`,
-          'Any request is accepted: sessions, terminals, files.',
-          'Behind a tunnel, that means anyone on the internet.',
+          'It gets a new value. The current one stops working right away.',
+          'Update anything that uses it, like scripts and webhook senders.',
+          ...(pendingRotate?.id === currentKeyId ? ['This browser stays signed in.'] : []),
         ]}
-        cancel="Keep it on"
-        action="Turn off"
-        onConfirm={() => void run(clearToken, 'Authentication turned off').then(() => setConfirmClear(false))}
+        cancel="Cancel"
+        action="Rotate key"
+        onConfirm={() => {
+          const key = pendingRotate;
+          if (!key) return;
+          void run(async () => setRevealed(await rotateKey(key.id))).then(() => setPendingRotate(null));
+        }}
       />
+
+      <RevealKeyDialog fresh={revealed} onClose={() => setRevealed(null)} />
+
     </Page>
   );
 }
@@ -383,24 +396,24 @@ function Danger({
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="sm:max-w-md">
-        <div className="flex items-start gap-4">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive ring-1 ring-destructive/20">
-            <TriangleAlert className="size-5" />
-          </span>
-          <AlertDialogHeader className="min-w-0 flex-1 gap-3 text-left">
-            <AlertDialogTitle className="pt-2">{title}</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <ul className="space-y-1.5 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm text-foreground">
-                {points.map((p) => (
-                  <li key={p} className="flex gap-2">
-                    <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-destructive" />
-                    <span>{p}</span>
-                  </li>
-                ))}
-              </ul>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-        </div>
+        <AlertDialogHeader className="gap-3">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive ring-1 ring-destructive/20">
+              <TriangleAlert className="size-5" />
+            </span>
+            <AlertDialogTitle>{title}</AlertDialogTitle>
+          </div>
+          <AlertDialogDescription asChild>
+            <ul className="w-full space-y-1.5 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm text-foreground">
+              {points.map((p) => (
+                <li key={p} className="flex gap-2">
+                  <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-destructive" />
+                  <span>{p}</span>
+                </li>
+              ))}
+            </ul>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel autoFocus>{cancel}</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} className={destructive}>
@@ -413,6 +426,66 @@ function Danger({
 }
 
 /** Name and scope, then the one-time reveal in the same dialog. */
+/** Shows a rotated key's new value once, copying it straight away. */
+function RevealKeyDialog({
+  fresh,
+  onClose,
+}: {
+  fresh: { token: string; key: ApiKey } | null;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy(token: string) {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopied(true);
+      toast.success('Key copied');
+    } catch {
+      document.querySelector<HTMLInputElement>('#rotated-token')?.select();
+      toast.info('Press Ctrl/Cmd+C to copy the selected key');
+    }
+  }
+
+  useEffect(() => {
+    setCopied(false);
+    if (fresh) void copy(fresh.token);
+  }, [fresh]);
+
+  return (
+    <Dialog open={fresh !== null} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>New value for “{fresh?.key.name}”</DialogTitle>
+          <DialogDescription>Copied. It won&rsquo;t be shown again.</DialogDescription>
+        </DialogHeader>
+        <div className="flex gap-2">
+          <Input
+            id="rotated-token"
+            readOnly
+            value={fresh?.token ?? ''}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            className="font-mono text-xs"
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => fresh && void copy(fresh.token)}
+            className="shrink-0"
+            aria-label="Copy key"
+          >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          </Button>
+        </div>
+        <DialogFooter>
+          <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function CreateKeyDialog({
   open,
   onOpenChange,

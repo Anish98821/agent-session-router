@@ -28,6 +28,12 @@ export const config = {
    * handshake -> only then does the HTTP listener bind. On Windows, with
    * several sessions competing, 10s was routinely too tight. */
   channelHealthTimeoutMs: Number(process.env.ROUTER_CHANNEL_HEALTH_TIMEOUT_MS ?? 45_000),
+  /** Clusters (sessions messaging each other through the router) are shelved
+   * for this release: off unless ROUTER_CLUSTERS=1. A getter so tests can flip
+   * the env var without re-importing the module. */
+  get clustersEnabled(): boolean {
+    return process.env.ROUTER_CLUSTERS === '1';
+  },
   get callbackBaseUrl(): string {
     return process.env.ROUTER_CALLBACK_BASE_URL ?? `http://127.0.0.1:${this.port}`;
   },

@@ -6,11 +6,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Added
 
-- **Clusters.** Group sessions into a named cluster and they can message each other through the router: `cluster_members` lists who is there, `send_to` sends, and answering with `reply` routes back to the sender. Only you create clusters and add sessions. The dashboard draws each cluster as the router with its sessions around it, and lights the line while messages pass. Back-and-forth chains stop after 4 messages, and per-pair and per-cluster rate limits stop runaway loops. Adding, removing or starting a session in a cluster sends it a briefing (who is there, how to reach them), and the other members a note.
+- **`asr` command, with `init` and `start`.** The CLI is now `asr` (`agent-session-router` still works as an alias). `asr init` is the first-time setup: it creates your admin key and prints it once, with a banner and next steps; `asr init --new-key` mints another if you lose it. `asr start` runs the router and refuses until `init` has been run. Bare `asr` prints help instead of starting a server.
+- **`asr keys`.** List, create (`--webhook` for a CI-only key), rotate and revoke keys from the terminal, with the same rules as Settings. A running router picks changes up on its next request.
+- **`asr start` in a terminal** shows a banner and a status block (address, sessions, data folder), then readable log lines. Piped or redirected output stays JSON.
+- **Main key, with rotate.** The key `asr init` creates is the main key: Settings marks it, offers **Rotate** (new value, same name; a browser signed in with it stays signed in) and never offers to revoke it. Any key can be rotated (`POST /auth/keys/:id/rotate`).
+- **Clusters (experimental, off by default).** Set `ROUTER_CLUSTERS=1` to enable. Group sessions into a named cluster and they can message each other through the router: `cluster_members` lists who is there, `send_to` sends, and answering with `reply` routes back to the sender. Only you create clusters and add sessions. The dashboard draws each cluster as the router with its sessions around it, and lights the line while messages pass. Back-and-forth chains stop after 4 messages, and per-pair and per-cluster rate limits stop runaway loops. Adding, removing or starting a session in a cluster sends it a briefing (who is there, how to reach them), and the other members a note.
 - **Events carry their id to the agent** (`event_id` in the channel event), so `reply` can name the event it answers.
+
+### Fixed
+
+- **A global install did nothing when run.** The CLI only started when the path you ran matched its own file exactly, so reaching it through a symlink (every global install on macOS and Linux, and `npm link` on Windows) exited silently.
 
 ### Security
 
+- **Authentication is always on.** The option to turn it off is gone (`DELETE /auth/token` and the Settings switch). `asr start` refuses to run until `asr init` has created a key. Until a key exists, the router answers only this machine: anything through a proxy or tunnel is refused, including the terminal socket.
 - **The channel's `/inject` port now requires a per-session token.** Any local process, including other agent sessions, could previously push events straight into a session past the router's auth and event log.
 
 ## 0.2.0 — 2026-11-23

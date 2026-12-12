@@ -37,6 +37,7 @@ describe('clusters', () => {
       dataDir,
       allowedRoots: [dataDir],
       rateLimit: false,
+      clusters: true,
       adapters: { claude: mock, codex: new CodexAdapter() },
     });
     registry = app.locals.registry;
@@ -377,5 +378,27 @@ describe('channel /inject authorization', () => {
   it('fails closed when no token is configured', () => {
     expect(injectAuthorized('Bearer ', '')).toBe(false);
     expect(injectAuthorized(undefined, '')).toBe(false);
+  });
+});
+
+describe('clusters shelved (default)', () => {
+  it('serves no cluster routes and reports the feature off', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asr-shelved-'));
+    try {
+      const app = buildServer({
+        dataDir,
+        allowedRoots: [dataDir],
+        rateLimit: false,
+        adapters: { claude: new MockAdapter(), codex: new CodexAdapter() },
+      });
+      expect(app.locals.clusters).toBeUndefined();
+      const features = (await request(app).get('/features')).body;
+      expect(features.clusters).toBe(false);
+      // The test's cwd is outside the only allowed root, so the root is the default.
+      expect(features.defaultWorkDir).toBe(dataDir);
+      expect((await request(app).post('/clusters').send({ name: 'x' })).status).toBe(404);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });

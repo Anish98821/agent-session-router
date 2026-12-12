@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { DashboardPage } from '../../../webui/src/components/DashboardPage.tsx';
 import type { SessionRecord } from '../../../src/types.js';
 
@@ -58,8 +57,6 @@ function renderDashboard(over: Partial<React.ComponentProps<typeof DashboardPage
     loading: false,
     error: null,
     onSelectSession: vi.fn(),
-    onSelectProject: vi.fn(),
-    onNewSessionIn: vi.fn(),
     ...over,
   };
   render(<DashboardPage {...props} />);
@@ -94,75 +91,14 @@ describe('DashboardPage', () => {
     // headline figure it is noise. It lives in the archive instead: a list you
     // go to, not a number that follows you around.
     renderDashboard({ sessions: [SESSIONS[3]] }); // one stopped session
-    // Active view draws no lines for it, so any "Stopped" on screen could only
-    // be a tile.
     expect(screen.queryByText('Stopped')).toBeNull();
     expect(screen.getByText('Running')).toBeTruthy();
   });
 
-  it('draws one line per project and only its active stations by default', () => {
+  it('has no Lines section', () => {
     renderDashboard();
-    // router has both active sessions; other has only an error and a stopped,
-    // so it is not drawn at all while the view is scoped to Active.
-    expect(screen.getByRole('button', { name: 'Show router in the rail' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Show other in the rail' })).toBeNull();
-    expect(screen.getByText('nightly deploy')).toBeTruthy();
-    expect(screen.getByText('spinning up')).toBeTruthy();
-    expect(screen.queryByText('old failure')).toBeNull();
-  });
-
-  it('shows every session once switched to All', async () => {
-    const user = userEvent.setup();
-    renderDashboard();
-    await user.click(screen.getByRole('button', { name: 'All' }));
-    expect(screen.getByText('old failure')).toBeTruthy();
-    expect(screen.getByText('finished')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Show other in the rail' })).toBeTruthy();
-  });
-
-  it('jumps to a session when its station is clicked', async () => {
-    const user = userEvent.setup();
-    const props = renderDashboard();
-    await user.click(screen.getByText('nightly deploy'));
-    expect(props.onSelectSession).toHaveBeenCalledWith('a');
-  });
-
-  it('scopes the rail to a project when its line plate is clicked', async () => {
-    const user = userEvent.setup();
-    const props = renderDashboard();
-    await user.click(screen.getByRole('button', { name: 'Show router in the rail' }));
-    expect(props.onSelectProject).toHaveBeenCalledWith('C:\\Projects\\router');
-  });
-
-  it('spawns into the project a line belongs to', async () => {
-    const user = userEvent.setup();
-    const props = renderDashboard();
-    await user.click(screen.getByRole('button', { name: 'New session in router' }));
-    expect(props.onNewSessionIn).toHaveBeenCalledWith('C:\\Projects\\router');
-  });
-
-  it('names every station status in words, never colour alone', () => {
-    // The design puts all of its colour into status; the word is what makes it
-    // readable to anyone who cannot separate teal from amber.
-    renderDashboard();
-    const line = screen.getByRole('button', { name: 'Show router in the rail' }).closest('li')!;
-    expect(within(line).getAllByText('Running').length).toBeGreaterThan(0);
-    expect(within(line).getAllByText('Starting').length).toBeGreaterThan(0);
-  });
-
-  it('distinguishes "nothing running" from "nothing exists"', async () => {
-    const user = userEvent.setup();
-    // Sessions exist, none active. Telling the operator to create one would be
-    // wrong — the useful move is to widen the view.
-    renderDashboard({ sessions: [SESSIONS[2], SESSIONS[3]] });
-    expect(screen.getByText('Nothing running')).toBeTruthy();
-
-    cleanup();
-    renderDashboard({ sessions: [] });
-    expect(screen.getByText(/No sessions yet/)).toBeTruthy();
-    // And with none at all, All is still empty rather than misleading.
-    await user.click(screen.getByRole('button', { name: 'All' }));
-    expect(screen.getByText(/No sessions yet/)).toBeTruthy();
+    expect(screen.queryByText('Lines')).toBeNull();
+    expect(screen.queryByText('nightly deploy')).toBeNull();
   });
 
   it('surfaces a list error instead of rendering an empty dashboard', () => {

@@ -25,6 +25,7 @@
   "type": "module",
   "main": "dist/index.js",
   "bin": {
+    "asr": "dist/cli.js",
     "agent-session-router": "dist/cli.js"
   },
   "files": [
@@ -40,7 +41,7 @@
     "build:webui": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p webui/tsconfig.json",
     "prepublishOnly": "npm run build",
-    "start": "node dist/cli.js",
+    "start": "node dist/cli.js start",
     "dev": "tsx watch src/index.ts",
     "dev:webui": "vite",
     "test": "vitest run",

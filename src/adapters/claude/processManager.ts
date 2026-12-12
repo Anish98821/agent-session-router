@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as pty from 'node-pty';
+import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 
 /** Candidate spellings of one executable path, most specific first.
@@ -169,8 +170,9 @@ export function buildClaudeArgs(options: ClaudeArgOptions): string[] {
     // cluster gets a refusal from the router either way.
     '--allowedTools',
     'mcp__router-channel__reply',
-    'mcp__router-channel__cluster_members',
-    'mcp__router-channel__send_to',
+    ...(config.clustersEnabled
+      ? ['mcp__router-channel__cluster_members', 'mcp__router-channel__send_to']
+      : []),
   ];
 }
 

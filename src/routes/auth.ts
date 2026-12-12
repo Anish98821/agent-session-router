@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express, { Router } from 'express';
-import { AUTH_COOKIE, AuthFailureLimiter, PIN_COOKIE, pinCookieFrom, sourceKey } from '../lib/auth.js';
+import { AUTH_COOKIE, AuthFailureLimiter, PIN_COOKIE, pinCookieFrom, presentedCredential, sourceKey } from '../lib/auth.js';
 import { PinLock } from '../lib/pinLock.js';
 import { scopeAllows, type AuthPolicy } from '../lib/authPolicy.js';
 import { KEY_SCOPES, type KeyScope } from '../lib/tokenStore.js';
@@ -149,7 +149,7 @@ export type AuthDecision = 'ok' | 'unauthenticated' | 'forbidden' | 'locked';
  * `isLocalRequest` rather than a bare loopback check on the socket, because
  * `cloudflared` connects **from localhost** — so behind a tunnel every request
  * on earth has a loopback socket address. With the naive check, a router whose
- * auth was switched off (or whose auth.json was lost) was one unauthenticated
+ * auth.json was lost was one unauthenticated
  * POST from anywhere away from an admin key, i.e. a shell on the machine.
  *
  * `exposed` is the sticky half of that: a header check only sees the request in
@@ -241,6 +241,17 @@ export function buildAuthGate(
     if (isPublic(req.path)) return next();
 
     if (!policy.required) {
+      // No keys yet: the only state this happens in is a fresh data dir before
+      // startup mints the first key (index.ts), or a test. Whatever the cause,
+      // it is local-only: never serve it through a tunnel or to another host.
+      if (!isLocalRequest(req) || exposed) {
+        res.status(403).json({
+          error:
+            'No access key is set up yet, so this router answers only this machine, ' +
+            'not a proxy or tunnel. Restart it locally to get a key.',
+        });
+        return;
+      }
       const { locked, refresh } = pinDecision({ source: 'cookie' }, req);
       if (locked && !pinExempt(req.path)) return sendLocked(req, res, next);
       if (refresh) res.cookie(PIN_COOKIE, refresh, cookieOptions(req));
@@ -429,14 +440,17 @@ export function buildAuthGate(
     if (envManaged(res)) return;
     const { id } = req.params;
 
-    // Refusing this is what keeps auth from becoming unmanageable without
-    // hand-deleting auth.json. Turning auth off entirely stays separate and
-    // explicit.
+    // The main key is never revoked, so there is always a way in; rotate it
+    // instead. The last-admin rule below still covers any other admin key.
+    if (id === policy.primaryKeyId()) {
+      res.status(409).json({ error: 'This is the main key. It cannot be revoked; rotate it instead.' });
+      return;
+    }
     if (policy.isLastAdminKey(id)) {
       res.status(409).json({
         error:
           'This is the last admin key — revoking it would leave no way to manage this router. ' +
-          'Create another admin key first, or turn authentication off.',
+          'Create another admin key first.',
       });
       return;
     }
@@ -449,29 +463,21 @@ export function buildAuthGate(
     res.status(204).end();
   });
 
-  /** Turn auth off again. Refused unless the router is bound to loopback:
-   * index.ts refuses to *start* unauthenticated off-machine, and allowing it
-   * to be switched off at runtime would route straight around that. */
-  router.delete(TOKEN_PATH, (req, res) => {
+  /** New value for a key, same id, name and scope. The old value stops working
+   * at once. If the caller's own browser is signed in with this key, its cookie
+   * moves to the new value so rotating doesn't sign them out. */
+  router.post(`${KEYS_PATH}/:id/rotate`, (req, res) => {
     if (envManaged(res)) return;
-    // Two ways to be reachable off-machine, and the second is the one a tunnel
-    // creates: bindHost stays 127.0.0.1 while cloudflared publishes the port to
-    // the internet. Without the `exposed` half, an operator could switch auth
-    // off from their own browser on a router the whole world can reach.
-    if (!isLoopbackHost(bindHost) || exposed || arrivedViaProxy(req)) {
-      res.status(409).json({
-        error: !isLoopbackHost(bindHost)
-          ? `Refusing to disable authentication while bound to ${bindHost}. ` +
-            'This router would be reachable off-machine with no credential.'
-          : 'Refusing to disable authentication: this router has been reached through a proxy ' +
-            'or tunnel, so it is not only reachable from this machine.',
-      });
+    const rotated = policy.rotateKey(req.params.id);
+    if (!rotated) {
+      res.status(404).json({ error: `No key ${req.params.id}` });
       return;
     }
-    policy.disable();
-    logger.warn('All API keys removed — authentication is now off', { source: sourceKey(req) });
-    res.clearCookie(AUTH_COOKIE, { ...cookieOptions(req), maxAge: undefined });
-    res.status(204).end();
+    if (req.authKeyId === rotated.key.id && presentedCredential(req)?.source === 'cookie') {
+      res.cookie(AUTH_COOKIE, rotated.token, cookieOptions(req));
+    }
+    logger.info('API key rotated', { id: rotated.key.id, source: sourceKey(req) });
+    res.json(rotated);
   });
 
   router.get('/login', (req, res) => {
@@ -520,6 +526,8 @@ export function buildAuthGate(
   // on the REST API — and applies the SAME scope rule, so a webhook-scoped key
   // cannot open a shell.
   const allows = (req: IncomingMessage, method = 'GET', pathname = '/'): AuthDecision => {
+    // Same rule as the REST gate: with no key yet, nothing off-machine.
+    if (!policy.required && (!isLocalRequest(req) || exposed)) return 'unauthenticated';
     const result = policy.authenticate(req);
     if (!result.ok) return 'unauthenticated';
     if (!scopeAllows(result.scope ?? 'admin', method, pathname)) return 'forbidden';

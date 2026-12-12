@@ -76,11 +76,11 @@
 .dark {
   /* Dark is the default: this sits beside a terminal. Blue-black rather than
      neutral black, so the greyscale chrome reads as chassis, not void. */
-  --background: #0a0c10;
+  --background: #050608;
   --foreground: #e8ecf2;
-  --card: #13171f;
+  --card: #0e1117;
   --card-foreground: #e8ecf2;
-  --popover: #13171f;
+  --popover: #0e1117;
   --popover-foreground: #e8ecf2;
   /* Same brand cyan as light, so the primary action is one colour in both
      themes. */
@@ -93,7 +93,7 @@
   --accent: #1f2630;
   --accent-foreground: #e8ecf2;
   --destructive: #fb7185;
-  --destructive-foreground: #0a0c10;
+  --destructive-foreground: #050608;
   --border: #212936;
   --input: #212936;
   --ring: #06b5e1;

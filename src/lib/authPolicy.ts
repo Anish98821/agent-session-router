@@ -72,8 +72,8 @@ export class AuthPolicy {
     return (this.store?.read().length ?? 0) > 0 ? 'stored' : 'none';
   }
 
-  /** False means auth is off entirely — see the loopback refusal in index.ts,
-   * which is what keeps that from being an exposure. */
+  /** False only before the first key exists: index.ts mints one at startup,
+   * and the gate serves nothing off-machine until then. */
   get required(): boolean {
     return this.source !== 'none';
   }
@@ -87,7 +87,8 @@ export class AuthPolicy {
 
   listKeys(): PublicApiKey[] {
     if (!this.canManageKeys) return [];
-    return this.store!.read().map(publicView);
+    const primary = this.primaryKeyId();
+    return this.store!.read().map((k) => ({ ...publicView(k), primary: k.id === primary }));
   }
 
   /**
@@ -148,7 +149,11 @@ export class AuthPolicy {
    * Mints a key and hands back the plaintext for its one and only display.
    * Nothing stores it.
    */
-  createKey(name: string, scope: KeyScope): { token: string; key: PublicApiKey } {
+  createKey(
+    name: string,
+    scope: KeyScope,
+    options: { primary?: boolean } = {},
+  ): { token: string; key: PublicApiKey } {
     if (!this.canManageKeys) {
       throw new Error('Keys are set by ROUTER_AUTH_TOKEN and cannot be managed here');
     }
@@ -164,8 +169,41 @@ export class AuthPolicy {
       hash: hashToken(token),
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
+      ...(options.primary ? { primary: true } : {}),
     };
     this.store!.write([...keys, key]);
+    return { token, key: publicView(key) };
+  }
+
+  /** The main key's id. Explicitly flagged by `asr init`; for a setup made
+   * before the flag existed, the oldest admin key. */
+  primaryKeyId(): string | undefined {
+    const keys = this.store?.read() ?? [];
+    const flagged = keys.find((k) => k.primary);
+    if (flagged) return flagged.id;
+    return keys
+      .filter((k) => k.scope === 'admin')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id;
+  }
+
+  /**
+   * Gives a key a new value, keeping its id, name and scope. The old value
+   * stops working at once. Returns the new plaintext for its one display, or
+   * undefined if there is no such key.
+   */
+  rotateKey(id: string): { token: string; key: PublicApiKey } | undefined {
+    if (!this.canManageKeys) {
+      throw new Error('Keys are set by ROUTER_AUTH_TOKEN and cannot be managed here');
+    }
+    const keys = this.store!.read();
+    const index = keys.findIndex((k) => k.id === id);
+    if (index === -1) return undefined;
+    const token = mintToken(id);
+    const { legacy: _legacy, ...rest } = keys[index];
+    const key: ApiKey = { ...rest, hash: hashToken(token) };
+    const next = [...keys];
+    next[index] = key;
+    this.store!.write(next);
     return { token, key: publicView(key) };
   }
 
@@ -187,15 +225,6 @@ export class AuthPolicy {
     if (remaining.length === keys.length) return false;
     this.store!.write(remaining);
     return true;
-  }
-
-  /** Turns auth off. The caller is responsible for refusing this when the
-   * router is reachable off-machine. */
-  disable(): void {
-    if (!this.canManageKeys) {
-      throw new Error('Keys are set by ROUTER_AUTH_TOKEN and cannot be managed here');
-    }
-    this.store!.clear();
   }
 }
 

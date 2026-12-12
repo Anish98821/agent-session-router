@@ -6,69 +6,38 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { DashboardPage } from '@/components/DashboardPage';
 import { LockScreen } from '@/components/LockScreen';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
-import { ALL_PROJECTS, type SelectedProject } from '@/components/ProjectSwitcher';
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
 import { SettingsPage } from '@/components/SettingsPage';
-import { projectRootOf } from '@/lib/grouping';
+import { HistoryPage } from '@/components/HistoryPage';
 import { ROUTES, navigate, sessionIdFrom, sessionPath, useRoute } from '@/lib/router';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
 import { usePoll } from '@/usePoll';
+import { useFeatures } from '@/lib/features';
 
 const POLL_MS = 3000;
-const PROJECT_KEY = 'asr.selectedProject';
-
-/** Which project the rail is scoped to, remembered across reloads.
- *
- * Persisted for the same reason collapsed groups are: coming back to a rail
- * showing every project again, after deliberately narrowing it, reads as the
- * setting having been ignored. The stored root is validated on use rather than
- * on load — the folder may be gone by the next session, and the switcher
- * already falls back to all projects when its selection stops existing. */
-function useSelectedProject() {
-  const [selected, setSelected] = useState<SelectedProject>(() => {
-    try {
-      return localStorage.getItem(PROJECT_KEY) || ALL_PROJECTS;
-    } catch {
-      return ALL_PROJECTS;
-    }
-  });
-
-  const select = useCallback((root: SelectedProject) => {
-    setSelected(root);
-    try {
-      if (root === ALL_PROJECTS) localStorage.removeItem(PROJECT_KEY);
-      else localStorage.setItem(PROJECT_KEY, root);
-    } catch {
-      // Storage disabled: the scope still works for this page view.
-    }
-  }, []);
-
-  return [selected, select] as const;
-}
 
 export function App() {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ agentType: '', status: '' });
   const [newSessionOpen, setNewSessionOpen] = useState(false);
-  // Which project a pending "new session" is aimed at. Cleared when the dialog
-  // opens from the generic topbar button, so that one never inherits the
-  // directory of a project you happened to spawn into earlier.
+  // Which directory a pending "new session" is aimed at. Recomputed on every
+  // open, so the dialog never inherits a directory from an earlier spawn.
   const [newSessionDir, setNewSessionDir] = useState<string | undefined>(undefined);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [pinRequired, setPinRequired] = useState(false);
   const [locked, setLocked] = useState(false);
-  const [selectedProject, setSelectedProject] = useSelectedProject();
   const route = useRoute();
+  const features = useFeatures();
   const onSettings = route === ROUTES.settings;
   // The open session lives in the URL, so refresh, Back and links all work.
   const selectedId = sessionIdFrom(route);
-  const onDashboard = !onSettings && !selectedId;
+  const onHistory = route === ROUTES.history;
+  const onDashboard = !onSettings && !onHistory && !selectedId;
 
   // Anything else (old `/dashboard` bookmarks, a bare `/session`, typos) lands
   // on the dashboard with the address corrected.
@@ -97,7 +66,7 @@ export function App() {
   useEffect(() => onLocked(() => setLocked(true)), []);
 
   const refresh = useCallback(() => {
-    listSessions(filters).then(
+    listSessions({ agentType: '', status: '' }).then(
       (rows) => {
         setSessions(rows);
         setListError(null);
@@ -108,10 +77,8 @@ export function App() {
         setLoading(false);
       },
     );
-  }, [filters]);
+  }, []);
 
-  // Initial load, and an immediate refetch whenever the filters change —
-  // without this the list would stay stale until the next poll tick.
   useEffect(() => refresh(), [refresh]);
   usePoll(refresh, POLL_MS);
 
@@ -122,23 +89,21 @@ export function App() {
     (id: string) => {
       setRailOpen(false);
       navigate(sessionPath(id));
-      // A jump must never land on a row the rail is not showing. Selecting a
-      // session from the dashboard or the palette can name one in a different
-      // project than the rail is scoped to, which would leave the detail pane
-      // describing a session with no corresponding row — the same rule that
-      // makes a palette jump expand a collapsed group.
-      if (selectedProject !== ALL_PROJECTS) {
-        const root = projectRootOf(sessions, id);
-        if (root && root !== selectedProject) setSelectedProject(root);
-      }
     },
-    [sessions, selectedProject, setSelectedProject],
+    [],
   );
 
+  // Prefill with where you are: the open session's directory, else wherever
+  // you last started a session, else the folder the router was started from.
   const newSessionAnywhere = useCallback(() => {
-    setNewSessionDir(undefined);
+    const current = selectedId ? sessions.find((s) => s.id === selectedId) : undefined;
+    const latest = sessions.reduce<SessionRecord | undefined>(
+      (best, s) => (!best || s.createdAt > best.createdAt ? s : best),
+      undefined,
+    );
+    setNewSessionDir(current?.workDir ?? latest?.workDir ?? features.defaultWorkDir ?? undefined);
     setNewSessionOpen(true);
-  }, []);
+  }, [selectedId, sessions, features.defaultWorkDir]);
 
   const newSessionIn = useCallback((projectRoot: string) => {
     setNewSessionDir(projectRoot);
@@ -148,15 +113,6 @@ export function App() {
     setRailOpen(false);
   }, []);
 
-  // "Show me this project": scope the rail, and on a phone open it, since
-  // there the rail is a drawer and the change would otherwise be invisible.
-  const selectProject = useCallback(
-    (root: SelectedProject) => {
-      setSelectedProject(root);
-      setRailOpen(true);
-    },
-    [setSelectedProject],
-  );
 
   return (
     <ThemeProvider>
@@ -175,12 +131,11 @@ export function App() {
             selectedId={selectedId}
             error={listError}
             loading={loading}
-            filters={filters}
-            onFiltersChange={setFilters}
             onSelect={selectSession}
-            onNewSessionIn={newSessionIn}
-            selectedProject={selectedProject}
-            onSelectProject={setSelectedProject}
+            onViewAll={() => {
+              setRailOpen(false);
+              navigate(ROUTES.history);
+            }}
           />
         }
       >
@@ -189,6 +144,13 @@ export function App() {
             setAuthRequired(status.required);
             setPinRequired(status.pinRequired);
           }} />
+        ) : onHistory ? (
+          <HistoryPage
+            sessions={sessions}
+            loading={loading}
+            error={listError}
+            onSelectSession={selectSession}
+          />
         ) : selectedId ? (
           // Keyed by session id so switching sessions remounts the pane,
           // discarding the previous session's composer state rather than
@@ -207,8 +169,6 @@ export function App() {
             loading={loading}
             error={listError}
             onSelectSession={selectSession}
-            onSelectProject={selectProject}
-            onNewSessionIn={newSessionIn}
           />
         )}
       </AppShell>
@@ -232,7 +192,6 @@ export function App() {
         onNewSession={newSessionAnywhere}
         onNewSessionIn={newSessionIn}
         onOpenSettings={() => navigate(ROUTES.settings)}
-        onSelectProject={selectProject}
         onOpenDashboard={() => navigate(ROUTES.dashboard)}
       />
 

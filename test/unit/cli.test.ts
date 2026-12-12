@@ -1,8 +1,19 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CliUsageError, parseArgs, readVersion, usage } from '../../src/cli.js';
+import {
+  CliUsageError,
+  isEntrypoint,
+  parseArgs,
+  parseCommand,
+  parseInitArgs,
+  readVersion,
+  startUsage,
+  usage,
+} from '../../src/cli.js';
+import { initialise, renderInit } from '../../src/initCommand.js';
 
 /**
  * The CLI's whole job is to turn flags into the env vars `config.ts` already
@@ -103,7 +114,7 @@ describe('cli metadata', () => {
   });
 
   it('documents every flag it accepts', () => {
-    const text = usage();
+    const text = startUsage();
     for (const flag of [
       '--port',
       '--host',
@@ -112,6 +123,92 @@ describe('cli metadata', () => {
       '--channel-health-timeout-ms',
     ]) {
       expect(text, flag).toContain(flag);
+    }
+  });
+});
+
+describe('isEntrypoint', () => {
+  it('matches when the command is run through a symlink to the file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asr-cli-'));
+    try {
+      const target = path.join(dir, 'cli.js');
+      fs.writeFileSync(target, '');
+      const link = path.join(dir, 'link');
+      // A directory junction needs no admin rights on Windows, so test through
+      // a linked folder the way npm link and global installs do.
+      fs.symlinkSync(dir, link, 'junction');
+      expect(isEntrypoint(path.join(link, 'cli.js'), pathToFileURL(target).href)).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not match another file, or no argv at all', () => {
+    expect(isEntrypoint(undefined, import.meta.url)).toBe(false);
+    expect(isEntrypoint(process.execPath, import.meta.url)).toBe(false);
+  });
+});
+
+describe('commands', () => {
+  it('shows help for bare asr instead of starting anything', () => {
+    expect(parseCommand([])).toEqual({ kind: 'help' });
+    expect(usage()).toContain('asr init');
+    expect(usage()).toContain('asr start');
+  });
+
+  it('routes init and start with their own arguments', () => {
+    expect(parseCommand(['init', '--new-key'])).toEqual({ kind: 'init', argv: ['--new-key'] });
+    expect(parseCommand(['start', '--port', '4600'])).toEqual({ kind: 'start', argv: ['--port', '4600'] });
+    expect(parseCommand(['-v'])).toEqual({ kind: 'version' });
+  });
+
+  it('points a bare flag at asr start rather than guessing', () => {
+    expect(() => parseCommand(['--port', '4600'])).toThrow(/asr start --port 4600/);
+    expect(() => parseCommand(['serve'])).toThrow(/unknown command/);
+  });
+
+  it('parses init options', () => {
+    expect(parseInitArgs(['--new-key', '--data-dir', 'x'], path.resolve('/tmp'))).toEqual({
+      newKey: true,
+      help: false,
+      dataDir: path.resolve('/tmp', 'x'),
+    });
+    expect(() => parseInitArgs(['--port', '1'])).toThrow(/unknown option/);
+  });
+});
+
+describe('asr init', () => {
+  const plain = { brand: (s: string) => s, dim: (s: string) => s, bold: (s: string) => s, ok: (s: string) => s, warn: (s: string) => s };
+
+  it('creates the first admin key once, then leaves the setup alone', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asr-init-'));
+    try {
+      const first = initialise({ dataDir, newKey: false });
+      expect(first.token).toBeTruthy();
+      expect(first.alreadySetUp).toBe(false);
+      const text = renderInit(first, { dataDir, newKey: false, port: 4500 }, plain);
+      expect(text).toContain(first.token!);
+      expect(text).toContain('asr start');
+
+      const again = initialise({ dataDir, newKey: false });
+      expect(again.token).toBeUndefined();
+      expect(again.alreadySetUp).toBe(true);
+      expect(renderInit(again, { dataDir, newKey: false, port: 4500 }, plain)).toContain('--new-key');
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('mints another admin key with --new-key', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asr-init-'));
+    try {
+      const first = initialise({ dataDir, newKey: false });
+      const second = initialise({ dataDir, newKey: true });
+      expect(second.token).toBeTruthy();
+      expect(second.token).not.toBe(first.token);
+      expect(second.keyCount).toBe(2);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
 });

@@ -319,7 +319,7 @@ describe('SessionDetail resume action', () => {
     vi.stubGlobal('fetch', stubFetch(STOPPED));
     render(<SessionDetail sessionId="sess_test" onDeleted={() => {}} />);
 
-    await screen.findByText(/Router restarted/);
+    await screen.findByText('Stopped by a router restart');
     expect(screen.queryByRole('button', { name: /Resume/ })).toBeNull();
   });
 

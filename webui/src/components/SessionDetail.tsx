@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { Check, Copy, Pencil, RotateCcw, SearchX, Send, Terminal, Trash2 } from "lucide-react";
+import { Check, CircleAlert, Copy, Pencil, Power, RotateCcw, SearchX, Send, Terminal, Trash2 } from "lucide-react";
 import { Empty } from "@/components/Empty";
 import { ROUTES, useLinkProps } from "@/lib/router";
 import { toast } from "sonner";
@@ -38,6 +38,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { basename, formatAbsolute, samePath, truncateMiddle } from "@/lib/paths";
 import { useDocumentTitle } from "@/components/Page";
 import { usePoll } from "@/usePoll";
+import { useFeatures } from "@/lib/features";
 
 const POLL_MS = 3000;
 
@@ -109,13 +110,15 @@ export function SessionDetail({
   const [savingName, setSavingName] = useState(false);
   // Fetched on mount and again whenever the picker opens, rather than on the
   // poll: the list only matters at the moment you choose from it.
+  const features = useFeatures();
   const [clusters, setClusters] = useState<ClusterSummary[]>([]);
   const loadClusters = useCallback(() => {
+    if (!features.clusters) return;
     listClusters().then(
       (list) => setClusters(Array.isArray(list) ? list : []),
       () => setClusters([]),
     );
-  }, []);
+  }, [features.clusters]);
   useEffect(() => {
     loadClusters();
   }, [loadClusters]);
@@ -392,18 +395,43 @@ export function SessionDetail({
       </header>
 
 
-      {record.lastError && (
-        <div className="mt-3 rounded-md border border-signal-error/40 bg-card p-3">
-          <div className="label-eyebrow mb-1.5 text-signal-error">
-            {record.status === "error" ? "Failed to start" : "Last error"}
+      {record.lastError &&
+        (/^Router restarted/.test(record.lastError) && record.status !== "error" ? (
+          // A restart is routine, not a failure: say what happened in one
+          // muted line. Resume is already in the header.
+          <div className="mt-3 flex items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            <Power className="size-3.5 shrink-0" />
+            <span>Stopped by a router restart</span>
           </div>
-          {/* Selectable and wrapping on purpose: this carries CLI output people
-              need to copy into an issue. */}
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">
-            {record.lastError}
-          </pre>
-        </div>
-      )}
+        ) : (
+          <div className="mt-3 overflow-hidden rounded-md border border-signal-error/30 bg-signal-error/5">
+            <div className="flex items-center gap-2 px-3 pb-1 pt-2.5">
+              <CircleAlert className="size-4 shrink-0 text-signal-error" />
+              <span className="flex-1 text-sm font-medium text-signal-error">
+                {record.status === "error" ? "Failed to start" : "Last error"}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7 text-muted-foreground hover:text-foreground"
+                aria-label="Copy error"
+                title="Copy error"
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(record.lastError ?? "")
+                    .then(() => toast.success("Copied"), () => toast.error("Couldn't copy"))
+                }
+              >
+                <Copy className="size-3.5" />
+              </Button>
+            </div>
+            {/* Selectable and wrapping on purpose: this carries CLI output people
+                need to copy into an issue. */}
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 pb-3 pl-9 font-mono text-xs leading-relaxed text-foreground/80">
+              {record.lastError}
+            </pre>
+          </div>
+        ))}
 
       <Tabs value={tab} onValueChange={setTab} className="mt-5">
         {/* At 320px the three tabs are ~2px wider than the viewport and the
@@ -499,31 +527,33 @@ export function SessionDetail({
             </form>
           </section>
 
-          <section>
-            <h2 className="label-eyebrow mb-2">Cluster</h2>
-            <Select
-              value={record.clusterId ?? "none"}
-              onValueChange={(v) => void changeCluster(v)}
-              onOpenChange={(open) => open && loadClusters()}
-            >
-              <SelectTrigger size="sm" className="h-8 w-full text-xs sm:w-64" aria-label="Cluster">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                <SelectItem value="none">None</SelectItem>
-                {/* The current cluster is listed even before the fetch lands,
-                    so the trigger never shows a blank for a valid id. */}
-                {record.clusterId && !clusters.some((c) => c.id === record.clusterId) && (
-                  <SelectItem value={record.clusterId}>…</SelectItem>
-                )}
-                {clusters.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </section>
+          {features.clusters && (
+            <section>
+              <h2 className="label-eyebrow mb-2">Cluster</h2>
+              <Select
+                value={record.clusterId ?? "none"}
+                onValueChange={(v) => void changeCluster(v)}
+                onOpenChange={(open) => open && loadClusters()}
+              >
+                <SelectTrigger size="sm" className="h-8 w-full text-xs sm:w-64" aria-label="Cluster">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="none">None</SelectItem>
+                  {/* The current cluster is listed even before the fetch lands,
+                      so the trigger never shows a blank for a valid id. */}
+                  {record.clusterId && !clusters.some((c) => c.id === record.clusterId) && (
+                    <SelectItem value={record.clusterId}>…</SelectItem>
+                  )}
+                  {clusters.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </section>
+          )}
 
           <section>
             <h2 className="label-eyebrow mb-1">Details</h2>

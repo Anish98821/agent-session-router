@@ -37,6 +37,23 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
+/** The mark on a rounded navy tile — the app-icon form, same as the favicon.
+ * One file in both themes: the tile is its own background, so the light-ink
+ * mark always sits on dark. */
+export function BrandTile({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-[22%] bg-[#0b1a33]',
+        className,
+      )}
+    >
+      <img src="/brand/icon-on-dark.png" alt="" className="size-[78%]" />
+    </span>
+  );
+}
+
 /** The product name, set the way the supplied lockup and the site set it:
  * Grenze 500, words spaced rather than hyphenated. Grenze is narrow with a
  * small x-height, so it runs a few px larger than the UI text around it.

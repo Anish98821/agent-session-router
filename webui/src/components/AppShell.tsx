@@ -9,7 +9,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { BrandMark, Wordmark } from '@/components/Brand';
+import { BrandTile, Wordmark } from '@/components/Brand';
 import { SignOutDialog } from '@/components/SignOutDialog';
 import { ROUTES, useLinkProps } from '@/lib/router';
 import { useTheme } from '@/lib/theme';
@@ -69,7 +69,7 @@ export function AppShell({
           <Menu className="size-4" />
         </Button>
         <div className="flex shrink-0 items-center gap-2 md:w-[14.5rem]">
-          <BrandMark className="size-6" />
+          <BrandTile className="size-7" />
           <Wordmark className="max-sm:hidden" />
         </div>
 
@@ -93,22 +93,19 @@ export function AppShell({
         </div>
 
         <nav aria-label="Header" className="flex shrink-0 items-center gap-0.5">
-          <IconLink to={ROUTES.dashboard} label="Dashboard" icon={LayoutGrid} active={route === '/'} />
+          <IconLink
+            to={ROUTES.settings}
+            label="Settings"
+            icon={Settings}
+            active={route.startsWith(ROUTES.settings)}
+          />
           <Button
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
-            onClick={toggle}
-            aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-          >
-            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          </Button>
-          <Button
-            size="icon"
-            className="ml-1 size-8 shrink-0 md:hidden"
+            className="size-8 shrink-0 text-primary hover:text-primary md:hidden"
             onClick={onNewSession}
             aria-label="New session"
+            title="New session"
           >
             <Plus className="size-3.5" />
           </Button>
@@ -126,25 +123,48 @@ export function AppShell({
             railOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
           )}
         >
-          <div className="hidden shrink-0 p-2 md:flex">
-            <Button size="sm" className="h-8 flex-1 gap-1.5" onClick={onNewSession}>
-              <Plus className="size-3.5" />
-              <span>New session</span>
-            </Button>
+          {/* A nav row like the ones below it, not a filled button: it is used
+              now and then, and a solid brand block drew the eye every time. */}
+          <div className="hidden shrink-0 px-2 pt-2 md:block">
+            <button
+              type="button"
+              onClick={onNewSession}
+              className={cn(
+                'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors',
+                'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+              )}
+            >
+              <Plus className="size-4 shrink-0 text-primary" strokeWidth={2.5} />
+              <span className="text-foreground/90">New session</span>
+            </button>
           </div>
 
           {/* The session list. `min-h-0` is what lets it scroll instead of
               pushing the footer off the bottom of a short viewport. */}
-          <div className="flex min-h-0 flex-1 flex-col">{rail}</div>
+          <nav aria-label="Sidebar" className="flex min-h-0 flex-1 flex-col">
+            <div className="shrink-0 px-2 pb-1">
+              <NavItem
+                to={ROUTES.dashboard}
+                label="Dashboard"
+                icon={LayoutGrid}
+                active={route === ROUTES.dashboard}
+                onNavigate={() => railOpen && onToggleRail()}
+              />
+            </div>
+            {rail}
+          </nav>
 
           <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
-            <IconLink
-              to={ROUTES.settings}
-              label="Settings"
-              icon={Settings}
-              active={route.startsWith(ROUTES.settings)}
-              onNavigate={() => railOpen && onToggleRail()}
-            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={toggle}
+              aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            >
+              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
             <span className="flex-1" />
             <a
               href={`https://github.com/Anish98821/agent-session-router/releases/tag/v${__APP_VERSION__}`}
@@ -196,6 +216,42 @@ export function AppShell({
 }
 
 /** An icon-only link; the label is its accessible name and tooltip. */
+/** A full-width sidebar row: icon plus label. */
+function NavItem({
+  to,
+  label,
+  icon: Icon,
+  active,
+  onNavigate,
+}: {
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  active: boolean;
+  onNavigate?: () => void;
+}) {
+  const link = useLinkProps(to);
+  return (
+    <a
+      {...link}
+      onClick={(e) => {
+        link.onClick(e);
+        if (e.defaultPrevented) onNavigate?.();
+      }}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'flex h-8 items-center gap-2 rounded-md px-2 text-sm transition-colors max-sm:h-10',
+        active
+          ? 'bg-accent text-foreground'
+          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+      )}
+    >
+      <Icon className="size-4 shrink-0" />
+      <span className="truncate">{label}</span>
+    </a>
+  );
+}
+
 function IconLink({
   to,
   label,

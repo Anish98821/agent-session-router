@@ -46,9 +46,8 @@ export interface TerminalKey {
 const ESC = '\x1b';
 
 export const TERMINAL_KEYS: TerminalKey[] = [
-  // The reason this bar exists — and the one cap that also names its purpose,
-  // since "Shift+Tab" alone tells a phone user nothing about what it is for.
-  { label: 'Shift+Tab · Mode', title: 'Shift+Tab — cycle permission mode', seq: `${ESC}[Z`, wide: true },
+  // The reason this bar exists: the only way to cycle permission mode.
+  { label: 'Shift+Tab', title: 'Shift+Tab — cycle permission mode', seq: `${ESC}[Z`, wide: true },
   { label: 'Esc', title: 'Escape — cancel', seq: ESC },
   { label: 'Esc Esc', title: 'Double Escape — clear the input', seq: `${ESC}${ESC}` },
   { label: 'Ctrl+C', title: 'Ctrl+C — interrupt', seq: '\x03' },
@@ -62,9 +61,4 @@ export const TERMINAL_KEYS: TerminalKey[] = [
   { label: 'Alt+P', title: 'Alt+P — switch model', seq: `${ESC}p` },
   { label: 'Alt+O', title: 'Alt+O — toggle fast mode', seq: `${ESC}o` },
   { label: 'Alt+V', title: 'Alt+V — paste image', seq: `${ESC}v` },
-  // Plain characters, but awkward to reach behind a phone keyboard's symbol
-  // layer — and they're how the three main input modes are started.
-  { label: '/', title: 'Slash commands', seq: '/' },
-  { label: '@', title: 'File paths', seq: '@' },
-  { label: '!', title: 'Shell mode', seq: '!' },
 ];

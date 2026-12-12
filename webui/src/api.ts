@@ -104,6 +104,8 @@ export interface ApiKey {
   scope: KeyScope;
   createdAt: string;
   lastUsedAt: string | null;
+  /** The main key: rotatable, never revocable. */
+  primary?: boolean;
 }
 
 export interface AuthStatus {
@@ -192,14 +194,13 @@ export function createKey(name: string, scope: KeyScope): Promise<{ token: strin
   });
 }
 
-export function revokeKey(id: string): Promise<null> {
-  return api<null>(`/auth/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+/** New value for a key; the old one stops working at once. */
+export function rotateKey(id: string): Promise<{ token: string; key: ApiKey }> {
+  return api(`/auth/keys/${encodeURIComponent(id)}/rotate`, { method: 'POST' });
 }
 
-/** Turns authentication off entirely. The server refuses this unless it is
- * bound to loopback. */
-export function clearToken(): Promise<null> {
-  return api<null>('/auth/token', { method: 'DELETE' });
+export function revokeKey(id: string): Promise<null> {
+  return api<null>(`/auth/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /** Drops this browser's PIN unlock; the key cookie stays. The caller shows the
@@ -236,7 +237,7 @@ export function createSession(input: {
   agentType: AgentType;
   workDir: string;
   name?: string;
-  metadata: Record<string, string>;
+  metadata?: Record<string, string>;
 }): Promise<SessionRecord> {
   return api<SessionRecord>('/sessions', {
     method: 'POST',

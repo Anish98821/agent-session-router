@@ -1,30 +1,35 @@
 import http from 'node:http';
+import os from 'node:os';
 import { buildServer } from './server.js';
 import { config } from './config.js';
 import { isLoopbackHost } from './lib/net.js';
 import { logger } from './lib/logger.js';
 import { resolveAuthPolicy } from './lib/authPolicy.js';
 import { attachTerminalSocket } from './routes/terminal.js';
+import { banner, paint } from './initCommand.js';
 
 // Resolved here rather than inside buildServer so this check can consult it,
 // and then handed to buildServer so there is exactly one policy object — the
 // same one the rotate route mutates and the terminal socket reads.
 const authPolicy = resolveAuthPolicy(config.authToken, config.dataDir);
 
-// Refuse, rather than warn, when the router would be reachable off-machine
-// with no credential. Every surface behind this port — spawning processes,
-// browsing the filesystem, an interactive agent terminal — is one an
-// unauthenticated caller must never reach, and a warning is too easy to miss
-// in a log.
-if (!authPolicy.required && !isLoopbackHost(config.host)) {
-  logger.error(
-    'Refusing to start: ROUTER_HOST is a non-loopback interface but no operator token ' +
-      'is configured. This API can spawn processes, browse the filesystem and hand out ' +
-      'live terminal access. Set --auth-token / ROUTER_AUTH_TOKEN, generate one from the ' +
-      'web UI on a loopback bind first, or bind loopback.',
-    { host: config.host },
+// Authentication is always on, so a router with no key does not start: the
+// first key comes from `asr init`, which shows it to the operator once.
+if (!authPolicy.required) {
+  process.stderr.write(
+    `\n  asr: not set up yet. Run \`asr init\` first to create your admin key.\n` +
+      `  (data directory: ${config.dataDir})\n\n`,
   );
   process.exit(1);
+}
+
+// In a terminal: a banner and a status block instead of JSON startup lines.
+// Piped or redirected (services, log files), output stays JSON lines.
+const interactive = Boolean(process.stdout.isTTY) && !process.env.ASR_LOG_JSON;
+if (interactive) {
+  logger.setPretty(true);
+  logger.setQuiet(true);
+  process.stdout.write(`${banner(paint(process.stdout))}\n`);
 }
 
 const app = buildServer({ authPolicy });
@@ -41,17 +46,29 @@ server.listen(config.port, config.host, () => {
     port: config.port,
     dataDir: config.dataDir,
   });
+  if (interactive) {
+    const p = paint(process.stdout);
+    const shownHost = config.host === '127.0.0.1' ? 'localhost' : config.host;
+    const sessions = app.locals.registry.list() as { resumable?: boolean }[];
+    const resumable = sessions.filter((s) => s.resumable).length;
+    const home = os.homedir();
+    const dataDir = config.dataDir.startsWith(home) ? `~${config.dataDir.slice(home.length)}` : config.dataDir;
+    process.stdout.write(
+      [
+        `   ${p.ok('✓')} Running at   ${p.brand(`http://${shownHost}:${config.port}`)}`,
+        `     Sessions     ${sessions.length}${resumable ? p.dim(` (${resumable} resumable)`) : ''}`,
+        `     Data         ${p.dim(dataDir)}`,
+        '',
+        `   ${p.dim('Ctrl+C to stop. Activity shows below.')}`,
+        '',
+        '',
+      ].join('\n'),
+    );
+    logger.setQuiet(false);
+  }
 
-  // A non-loopback bind is a real decision even with auth on, and an
-  // unauthenticated loopback bind is worth stating too: any other process or
-  // user on this machine can still drive it.
+  // A non-loopback bind is a real decision even with auth on.
   if (!isLoopbackHost(config.host)) {
     logger.warn('Router is bound to a non-loopback interface.', { host: config.host });
-  } else if (!authPolicy.required) {
-    logger.warn(
-      'No operator token configured — anything on this machine can spawn agent ' +
-        'processes, browse the filesystem and drive live sessions from a terminal. ' +
-        'Generate one in the web UI under Settings, or set ROUTER_AUTH_TOKEN.',
-    );
   }
 });

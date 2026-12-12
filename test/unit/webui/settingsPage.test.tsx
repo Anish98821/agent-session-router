@@ -27,7 +27,7 @@ const TOKEN = 'asr_abcd1234_the-secret-value_with_underscores';
  * first version passed against the broken component. Verified to fail against
  * it once the mock became stateful.
  */
-const state = { hasKeys: false };
+const state = { hasKeys: false, primary: false };
 
 vi.mock('../../../webui/src/api', () => ({
   authStatus: vi.fn(async () => ({
@@ -44,6 +44,7 @@ vi.mock('../../../webui/src/api', () => ({
             scope: 'admin',
             createdAt: new Date().toISOString(),
             lastUsedAt: null,
+            primary: state.primary,
           },
         ]
       : [],
@@ -63,7 +64,6 @@ vi.mock('../../../webui/src/api', () => ({
     };
   }),
   revokeKey: vi.fn(async () => null),
-  clearToken: vi.fn(async () => null),
 }));
 
 /** Mirrors how App actually mounts it: an inline callback that changes identity
@@ -92,8 +92,8 @@ describe('SettingsPage', () => {
   it('keeps the created key visible after the parent re-renders', async () => {
     render(<Host />);
 
-    // Auth starts off: switching it on is what opens the first-key dialog.
-    fireEvent.click(await screen.findByRole('switch', { name: /require a key/i }));
+    // No key yet: the first one is created like any other.
+    fireEvent.click(await screen.findByRole('button', { name: /new key/i }));
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: 'github-actions' },
     });
@@ -109,14 +109,27 @@ describe('SettingsPage', () => {
   it('copies to the clipboard immediately on creation', async () => {
     render(<Host />);
 
-    // Auth starts off: switching it on is what opens the first-key dialog.
-    fireEvent.click(await screen.findByRole('switch', { name: /require a key/i }));
+    // No key yet: the first one is created like any other.
+    fireEvent.click(await screen.findByRole('button', { name: /new key/i }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'ci' } });
     fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
     // The value exists for one moment only; making the operator reach for it is
     // how it gets lost.
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(TOKEN));
+  });
+
+  it('offers rotate, never revoke, on the main key', async () => {
+    state.hasKeys = true;
+    state.primary = true;
+    try {
+      render(<Host />);
+      expect(await screen.findByRole('button', { name: /rotate laptop-browser/i })).toBeTruthy();
+      expect(screen.getByText('Main')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /revoke laptop-browser/i })).toBeNull();
+    } finally {
+      state.primary = false;
+    }
   });
 
   it('will not offer to revoke the only admin key', async () => {
@@ -128,7 +141,7 @@ describe('SettingsPage', () => {
 
   it('uses switches and dialogs, not inline forms', async () => {
     render(<Host />);
-    await screen.findByRole('switch', { name: /require a key/i });
+    await screen.findByRole('switch', { name: /require pin/i });
     expect(screen.queryByLabelText('Name')).toBeNull();
     expect(screen.queryByLabelText('PIN')).toBeNull();
 
@@ -136,14 +149,12 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('dialog', { name: /set pin/i })).toBeTruthy();
   });
 
-  it('asks before turning authentication off', async () => {
+  it('offers no way to turn authentication off', async () => {
     state.hasKeys = true;
     render(<Host />);
-    const sw = await screen.findByRole('switch', { name: /require a key/i });
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
-    fireEvent.click(sw);
-    expect(await screen.findByRole('alertdialog', { name: /turn off authentication/i })).toBeTruthy();
-    expect(screen.getByText(/anyone on the internet/i)).toBeTruthy();
+    await screen.findByRole('button', { name: /new key/i });
+    expect(screen.queryByRole('switch', { name: /require a key/i })).toBeNull();
+    expect(screen.queryByText(/turn off authentication/i)).toBeNull();
   });
 
   it('is titled like every other sidebar destination, with no back link', async () => {

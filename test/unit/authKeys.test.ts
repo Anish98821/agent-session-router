@@ -164,24 +164,63 @@ describe('key management API', () => {
     expect(list.status).toBe(403);
   });
 
-  it('refuses to revoke the last admin key', async () => {
-    const admin = await createKey(app, 'only-admin', 'admin');
-    await createKey(app, 'ci', 'webhook', admin.token);
+  it('never revokes the main key, only other keys', async () => {
+    // The oldest admin key is the main one when none is flagged (older setups).
+    const main = await createKey(app, 'main', 'admin');
+    await createKey(app, 'ci', 'webhook', main.token);
 
     const res = await request(app)
-      .delete(`/auth/keys/${admin.id}`)
-      .set('authorization', `Bearer ${admin.token}`);
+      .delete(`/auth/keys/${main.id}`)
+      .set('authorization', `Bearer ${main.token}`);
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/last admin key/i);
+    expect(res.body.error).toMatch(/main key/i);
+    expect((await request(app).get('/sessions').set('authorization', `Bearer ${main.token}`)).status).toBe(200);
 
-    // Still works — it was not revoked.
-    expect((await request(app).get('/sessions').set('authorization', `Bearer ${admin.token}`)).status).toBe(200);
-
-    // With a second admin key it becomes revocable.
-    const second = await createKey(app, 'desktop', 'admin', admin.token);
+    // Not even with another admin key around.
+    const second = await createKey(app, 'desktop', 'admin', main.token);
     expect(
-      (await request(app).delete(`/auth/keys/${admin.id}`).set('authorization', `Bearer ${second.token}`)).status,
+      (await request(app).delete(`/auth/keys/${main.id}`).set('authorization', `Bearer ${second.token}`)).status,
+    ).toBe(409);
+    // The other admin key is revocable.
+    expect(
+      (await request(app).delete(`/auth/keys/${second.id}`).set('authorization', `Bearer ${main.token}`)).status,
     ).toBe(204);
+  });
+
+  it('lists which key is the main one', async () => {
+    const main = await createKey(app, 'main', 'admin');
+    await createKey(app, 'other', 'admin', main.token);
+    const res = await request(app).get('/auth/keys').set('authorization', `Bearer ${main.token}`);
+    const flags = Object.fromEntries(res.body.keys.map((k: { name: string; primary: boolean }) => [k.name, k.primary]));
+    expect(flags).toEqual({ main: true, other: false });
+  });
+
+  it('rotates a key: new value works, old one stops, id and name stay', async () => {
+    const main = await createKey(app, 'main', 'admin');
+    const res = await request(app)
+      .post(`/auth/keys/${main.id}/rotate`)
+      .set('authorization', `Bearer ${main.token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.token).not.toBe(main.token);
+    expect(res.body.key).toMatchObject({ id: main.id, name: 'main', scope: 'admin' });
+    expect((await request(app).get('/sessions').set('authorization', `Bearer ${main.token}`)).status).toBe(401);
+    expect((await request(app).get('/sessions').set('authorization', `Bearer ${res.body.token}`)).status).toBe(200);
+  });
+
+  it('moves the browser cookie to the new value when it rotates its own key', async () => {
+    const main = await createKey(app, 'main', 'admin');
+    const res = await request(app)
+      .post(`/auth/keys/${main.id}/rotate`)
+      .set('cookie', `${AUTH_COOKIE}=${main.token}`);
+    expect(res.status).toBe(200);
+    expect(String(res.headers['set-cookie'])).toContain(`${AUTH_COOKIE}=${res.body.token}`);
+  });
+
+  it('will not let a webhook key rotate anything', async () => {
+    const main = await createKey(app, 'main', 'admin');
+    const ci = await createKey(app, 'ci', 'webhook', main.token);
+    const res = await request(app).post(`/auth/keys/${main.id}/rotate`).set('authorization', `Bearer ${ci.token}`);
+    expect(res.status).toBe(403);
   });
 
   it('marks which key the caller is using, and never returns hashes', async () => {

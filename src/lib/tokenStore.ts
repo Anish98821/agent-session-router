@@ -35,6 +35,9 @@ export interface ApiKey {
   /** A key migrated from the single-token format, which has no id embedded in
    * the token itself. Verified by scan rather than lookup. */
   legacy?: boolean;
+  /** The main key: the one `asr init` creates. It can be rotated but never
+   * revoked, so the router always keeps a way in. */
+  primary?: boolean;
 }
 
 /** What the API is allowed to hand back: everything except the hash. */
@@ -96,29 +99,55 @@ export class TokenStore {
    * loop, for a field nothing reads in real time. */
   private readonly pendingUse = new Map<string, string>();
   private lastFlush = 0;
+  /** Parsed keys, reused until auth.json changes on disk. Checked with one
+   * stat per read, so another process (`asr keys`, `asr init`) editing the
+   * file is still picked up on the next request, without re-reading and
+   * re-parsing the file every time. */
+  private cache: { stamp: string; keys: ApiKey[] } | undefined;
 
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
     this.filePath = path.join(dataDir, 'auth.json');
   }
 
-  read(): ApiKey[] {
-    let parsed: unknown;
+  /** Identifies one version of the file. ino changes on every atomic rename
+   * (how `write` replaces it), so even a same-size rewrite within one mtime
+   * tick is noticed. */
+  private stamp(): string | undefined {
     try {
-      parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        logger.warn('Ignoring unreadable auth.json', { error: String(err) });
-      }
+      const st = fs.statSync(this.filePath, { bigint: true });
+      return `${st.ino}:${st.size}:${st.mtimeNs}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  read(): ApiKey[] {
+    const stamp = this.stamp();
+    let keys: ApiKey[];
+    if (stamp === undefined) {
+      this.cache = undefined;
       return [];
+    } else if (this.cache?.stamp === stamp) {
+      keys = this.cache.keys;
+    } else {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          logger.warn('Ignoring unreadable auth.json', { error: String(err) });
+        }
+        return [];
+      }
+      keys = this.materialise(parsed);
+      this.cache = { stamp, keys };
     }
 
-    const keys = this.materialise(parsed);
     // Apply anything the flush timer has not written yet, so a read in the same
     // process never reports a staler lastUsedAt than it already knows about.
-    return keys.map((key) =>
-      this.pendingUse.has(key.id) ? { ...key, lastUsedAt: this.pendingUse.get(key.id)! } : key,
-    );
+    // Fresh objects every time, so no caller can mutate the cache.
+    return keys.map((key) => ({ ...key, lastUsedAt: this.pendingUse.get(key.id) ?? key.lastUsedAt }));
   }
 
   /**
@@ -168,6 +197,9 @@ export class TokenStore {
     fs.writeFileSync(tmpPath, JSON.stringify(file, null, 2), { encoding: 'utf-8', mode: 0o600 });
     fs.renameSync(tmpPath, this.filePath);
     for (const key of keys) this.pendingUse.delete(key.id);
+    // Our own write: refresh the cache now rather than re-parse on next read.
+    const stamp = this.stamp();
+    this.cache = stamp ? { stamp, keys: keys.map((k) => ({ ...k })) } : undefined;
   }
 
   /** Records use in memory; writes through at most once a minute. */

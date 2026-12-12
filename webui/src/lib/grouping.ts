@@ -101,19 +101,11 @@ export function sessionLabel(session: SessionRecord): string {
   return session.id.replace(/^sess_/, '').slice(0, 8);
 }
 
-/** How many of the most recent finished sessions the rail keeps inline before
- * the rest go to the archive. Three is enough to answer "what did I just stop?"
- * without the finished work outgrowing the running work — which is the whole
- * complaint this exists to fix. */
-export const RECENT_INACTIVE_LIMIT = 3;
-
 /**
  * Splits sessions into the ones doing something and the ones that are finished.
  *
- * The rail shows `active` inline and only the newest few of `inactive`, because
- * stopped and errored sessions accumulate forever while running ones do not —
- * left inline they eventually bury the sessions you actually came to look at.
- * Both halves keep the incoming order, which is `createdAt` descending, so
+ * The rail lists `active` first so live work is never buried under finished
+ * sessions, which accumulate forever. Both halves keep the incoming order, which is `createdAt` descending, so
  * nothing reshuffles under the cursor on a poll tick.
  */
 export function partitionByActivity(sessions: SessionRecord[]): {
@@ -136,11 +128,4 @@ export function statusTotals(sessions: SessionRecord[]): Record<SessionStatus, n
   const totals: Record<SessionStatus, number> = { running: 0, starting: 0, stopped: 0, error: 0 };
   for (const session of sessions) totals[session.status] += 1;
   return totals;
-}
-
-/** The group a session belongs to, or undefined if it isn't in the list. */
-export function projectRootOf(sessions: SessionRecord[], sessionId: string): string | undefined {
-  const session = sessions.find((s) => s.id === sessionId);
-  if (!session) return undefined;
-  return session.projectRoot || session.workDir;
 }

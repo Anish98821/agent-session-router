@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Copy, FolderGit2, LayoutGrid, Moon, Plus, Settings, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import type { SessionRecord } from '@/api';
-import { ALL_PROJECTS, type SelectedProject } from '@/components/ProjectSwitcher';
 import {
   CommandDialog,
   CommandEmpty,
@@ -29,7 +28,6 @@ export function CommandPalette({
   onNewSession,
   onNewSessionIn,
   onOpenSettings,
-  onSelectProject,
   onOpenDashboard,
 }: {
   open: boolean;
@@ -39,7 +37,6 @@ export function CommandPalette({
   onNewSession: () => void;
   onNewSessionIn: (projectRoot: string) => void;
   onOpenSettings: () => void;
-  onSelectProject: (root: SelectedProject) => void;
   onOpenDashboard: () => void;
 }) {
   const { theme, toggle } = useTheme();
@@ -63,41 +60,10 @@ export function CommandPalette({
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Jump to a project or session, or run a command…" />
+      <CommandInput placeholder="Jump to a session, or run a command…" />
       <CommandList>
         <CommandEmpty className="font-sans">Nothing matches that.</CommandEmpty>
 
-        {/* Projects first: jumping to a project is the coarsest, fastest
-            move, and on a phone it saves opening the rail drawer at all.
-            Since the rail scopes to one project, this SCOPES rather than
-            selecting the newest session — picking a project and landing inside
-            an arbitrary session was the old behaviour and it discarded the
-            choice the operator had just made. */}
-        <CommandGroup heading="Projects">
-          {projects.map((p) => (
-            <CommandItem
-              key={p.root}
-              value={`${p.name} ${p.root}`}
-              onSelect={() => run(() => onSelectProject(p.root))}
-            >
-              <FolderGit2 />
-              <span className="flex-1 truncate">{p.name}</span>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {p.activeCount > 0 ? `${p.activeCount}/${p.sessions.length}` : p.sessions.length}
-              </span>
-            </CommandItem>
-          ))}
-          {projects.length > 1 && (
-            <CommandItem
-              value="all projects everything unscope show all"
-              onSelect={() => run(() => onSelectProject(ALL_PROJECTS))}
-            >
-              <FolderGit2 />
-              <span className="flex-1 truncate">All projects</span>
-              <span className="text-xs tabular-nums text-muted-foreground">{sessions.length}</span>
-            </CommandItem>
-          )}
-        </CommandGroup>
 
         <CommandGroup heading="Sessions">
           {sessions.map((s) => {

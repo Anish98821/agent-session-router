@@ -18,7 +18,8 @@ and a **Codex CLI** adapter stub that returns `501 Not Implemented` (see
 
 ```bash
 npm install -g agent-session-router
-agent-session-router --port 4500
+asr init     # once: creates your admin key and prints it
+asr start    # the router and web UI, on port 4500
 ```
 
 Or from a checkout:
@@ -30,7 +31,7 @@ npm run build
 npm start               # or `npm run dev` for tsx watch mode
 ```
 
-`agent-session-router --help` lists the flags (`--port`, `--host`,
+`asr start --help` lists the flags (`--port`, `--host`,
 `--data-dir`, `--callback-base-url`, `--channel-health-timeout-ms`). Each one
 just sets the matching `ROUTER_*` env var, so precedence is flag > env var >
 default and there is only ever one config path.
@@ -40,7 +41,8 @@ default and there is only ever one config path.
 Pass **both** `--port` and `--data-dir`:
 
 ```bash
-agent-session-router --port 4501 --data-dir ~/.agent-session-router-b
+asr init --data-dir ~/.agent-session-router-b
+asr start --port 4501 --data-dir ~/.agent-session-router-b
 ```
 
 Passing only `--port` is the mistake to avoid. Both instances would share
@@ -89,12 +91,18 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > session, so it is reachable from this machine only unless you explicitly set
 > `ROUTER_HOST`.
 >
-> **Exposing it requires a token.** Set `--auth-token` / `ROUTER_AUTH_TOKEN` and
-> the API, the web UI and the terminal socket all require it — as a
+> **Authentication is always on and cannot be turned off.** The API, the web UI
+> and the terminal socket all require a key — as an
 > `Authorization: Bearer <token>` header, or the cookie the browser gets from
 > the `/login` form. That includes inbound `POST /webhooks/:id`, so CI and
-> monitoring senders need it too. Without a token set, the router **refuses to
-> start** on a non-loopback interface rather than warning and continuing.
+> monitoring senders need it too. `asr init` creates the first admin key, the
+> **main key**, and prints it **once**; `asr start` refuses to run until a key
+> exists. The main key can be rotated (Settings, or `POST /auth/keys/:id/rotate`)
+> but never revoked, so there is always a way in. Lost it? `asr init --new-key`
+> mints another admin key. `asr keys` manages keys from the terminal: `list`,
+> `create <name> [--webhook]`, `rotate <id|name>`, `revoke <id|name>`; a running
+> router picks up the change on its next request. You can also supply your own with `--auth-token` /
+> `ROUTER_AUTH_TOKEN`.
 >
 > **Or manage keys from the web UI** at `/settings` (the gear in the topbar, or
 > `⌘K` → "Settings and access keys"): create as many named keys as you like and
@@ -127,10 +135,8 @@ Debian) rather than Alpine — the native addon won't load against musl.
 > **Behind a tunnel, a loopback source address means nothing.** `cloudflared`
 > connects from localhost, so every request through it looks local. The router
 > detects proxy headers (`CF-Connecting-IP`, `X-Forwarded-For`, …) and, once it
-> has seen one, refuses both *creating the first key* and *disabling
-> authentication* — even from localhost — for the rest of the process. If you
-> genuinely need to do either, stop the tunnel, or move
-> `~/.agent-session-router/auth.json` aside and restart.
+> has seen one, a router without a key refuses everything, even from
+> localhost, for the rest of the process.
 
 Requires:
 - Node.js 20+
@@ -155,8 +161,8 @@ Requires:
 - `GET /auth/status` — `{ required, source: 'env' | 'stored' | 'none', canManageKeys }`. Public, so the UI can render before it has a credential. Never returns a key or its hash.
 - `GET /auth/keys` — `{ keys, currentKeyId }`. Hashes are never included; `currentKeyId` marks the key the caller is using.
 - `POST /auth/keys` — `{ name, scope: 'admin' | 'webhook' }` → `201` with `{ token, key }`. **The only time a key's plaintext is returned.** `400` on an unknown scope, `409` if `ROUTER_AUTH_TOKEN` owns access, `403` if creating the *first* key from off-machine.
-- `DELETE /auth/keys/:id` — revokes one key, `204`. Every other key keeps working. `409` on the last admin key (create another first, or turn auth off), `404` if unknown.
-- `DELETE /auth/token` — turns authentication off entirely, `204`. `409` if access is env-managed or the router is bound to a non-loopback address.
+- `DELETE /auth/keys/:id` — revokes one key, `204`. Every other key keeps working. `409` on the main key (rotate it instead) or the last admin key, `404` if unknown.
+- `POST /auth/keys/:id/rotate` — gives a key a new value, keeping its id, name and scope; `200` with `{ token, key }`. The old value stops working at once. A browser signed in with that key is moved to the new value.
 - `POST /auth/pin` — `{ pin }`, 6 digits → `201`. Sets or replaces the web UI PIN, invalidating every existing unlock. `POST /auth/pin/unlock` exchanges the PIN for an unlock cookie (`401` wrong, `429` locked out). `DELETE /auth/pin` removes it, `204`.
 
 Any request from a browser (cookie-authenticated) gets `423 Locked` while the UI PIN is unlocked; bearer-token calls are never affected.
@@ -302,6 +308,10 @@ time the router restores it, and the metadata alias is dropped once you rename
 the session explicitly.
 
 ## Clusters
+
+> **Experimental, off by default.** Start the router with `ROUTER_CLUSTERS=1`
+> to enable clusters. Without it there are no `/clusters` routes, no cluster UI,
+> and agents are not offered the `cluster_members` / `send_to` tools.
 
 A cluster is a named group of sessions that can message each other, with the
 router in the middle. Create one on the dashboard (**New cluster**), then add

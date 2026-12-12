@@ -5,6 +5,7 @@ import { buildAdapterRegistry } from './adapters/AdapterRegistry.js';
 import type { ClaudeAdapter } from './adapters/claude/ClaudeAdapter.js';
 import type { SessionAdapter } from './adapters/SessionAdapter.js';
 import { config } from './config.js';
+import { isInside } from './lib/workspaceRoots.js';
 import { EventStore } from './delivery/eventStore.js';
 import { statusCodeForError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
@@ -43,6 +44,8 @@ export interface BuildServerOptions {
   rateLimit?: boolean;
   /** The UI PIN lock. Injected by tests; defaults to one rooted at `dataDir`. */
   pinLock?: PinLock;
+  /** Overrides `config.clustersEnabled` (shelved, off by default). */
+  clusters?: boolean;
 }
 
 /** The webhook route parses a LARGER body than everything else, because an
@@ -93,7 +96,12 @@ export function buildServer(options: BuildServerOptions = {}) {
   // the terminal WebSocket needs the raw http.Server, so it's attached in
   // index.ts. Kept on `locals` rather than changing the return type, so the
   // supertest-based tests keep working against a plain app.
-  const clusters = new ClusterService(registry, adapters, eventStore, dataDir);
+  const clustersEnabled = options.clusters ?? config.clustersEnabled;
+  // Not even constructed when shelved: it registers reply and running listeners
+  // that would brief sessions about clusters the UI no longer shows.
+  const clusters = clustersEnabled
+    ? new ClusterService(registry, adapters, eventStore, dataDir)
+    : undefined;
 
   app.locals.registry = registry;
   app.locals.adapters = adapters;
@@ -157,7 +165,14 @@ export function buildServer(options: BuildServerOptions = {}) {
   // Same roots as session creation: a picker that offers folders POST
   // /sessions would refuse is incoherent, and the enumeration is itself a leak.
   app.use(filesystemRouter(allowedRoots));
-  app.use(clustersRouter(clusters));
+  // Which shelved features this router has on, so the UI hides what isn't there.
+  // Where a new session starts by default: the folder `asr start` was run from,
+  // when sessions may run there; otherwise the first permitted root.
+  const defaultWorkDir = allowedRoots.some((root) => isInside(root, process.cwd()))
+    ? process.cwd()
+    : (allowedRoots[0] ?? null);
+  app.get('/features', (_req, res) => res.json({ clusters: Boolean(clusters), defaultWorkDir }));
+  if (clusters) app.use(clustersRouter(clusters));
 
   // Internal route: the Claude channel subprocess's `reply` tool POSTs here
   // when Claude replies. Not part of the public API surface.
@@ -189,38 +204,40 @@ export function buildServer(options: BuildServerOptions = {}) {
     res.status(202).json({ ok: true });
   });
 
-  // The agent side of clusters: `cluster_members` and `send_to` from the channel
-  // subprocess. Same credential as the reply route above and for the same
-  // reason. The session id in the path is the SENDER, and the channel token
-  // proves the caller is that session's channel — so one agent cannot send as
-  // another, and cluster membership is looked up from the router's own record,
-  // never taken from the request.
-  const channelAuthorized = (req: express.Request, res: express.Response): boolean => {
-    const claudeAdapter = adapters.claude as Partial<ClaudeAdapter>;
-    if (claudeAdapter.verifyChannelToken?.(req.params.sessionId, credentialFrom(req))) return true;
-    res.status(401).json({ error: 'Invalid channel token' });
-    return false;
-  };
+  if (clusters) {
+    // The agent side of clusters: `cluster_members` and `send_to` from the channel
+    // subprocess. Same credential as the reply route above and for the same
+    // reason. The session id in the path is the SENDER, and the channel token
+    // proves the caller is that session's channel — so one agent cannot send as
+    // another, and cluster membership is looked up from the router's own record,
+    // never taken from the request.
+    const channelAuthorized = (req: express.Request, res: express.Response): boolean => {
+      const claudeAdapter = adapters.claude as Partial<ClaudeAdapter>;
+      if (claudeAdapter.verifyChannelToken?.(req.params.sessionId, credentialFrom(req))) return true;
+      res.status(401).json({ error: 'Invalid channel token' });
+      return false;
+    };
 
-  app.get('/internal/adapters/claude/:sessionId/cluster', (req, res, next) => {
-    if (!channelAuthorized(req, res)) return;
-    try {
-      res.json(clusters.peers(req.params.sessionId));
-    } catch (err) {
-      next(err);
-    }
-  });
+    app.get('/internal/adapters/claude/:sessionId/cluster', (req, res, next) => {
+      if (!channelAuthorized(req, res)) return;
+      try {
+        res.json(clusters.peers(req.params.sessionId));
+      } catch (err) {
+        next(err);
+      }
+    });
 
-  app.post('/internal/adapters/claude/:sessionId/send', async (req, res, next) => {
-    if (!channelAuthorized(req, res)) return;
-    try {
-      const { to, text, replyTo } = (req.body ?? {}) as { to?: unknown; text?: unknown; replyTo?: unknown };
-      const message = await clusters.send(req.params.sessionId, to, text, replyTo);
-      res.status(202).json({ eventId: message.id, to: message.to, hop: message.hop });
-    } catch (err) {
-      next(err);
-    }
-  });
+    app.post('/internal/adapters/claude/:sessionId/send', async (req, res, next) => {
+      if (!channelAuthorized(req, res)) return;
+      try {
+        const { to, text, replyTo } = (req.body ?? {}) as { to?: unknown; text?: unknown; replyTo?: unknown };
+        const message = await clusters.send(req.params.sessionId, to, text, replyTo);
+        res.status(202).json({ eventId: message.id, to: message.to, hop: message.hop });
+      } catch (err) {
+        next(err);
+      }
+    });
+  }
 
   /**
    * SPA fallback, so `/settings` survives a refresh, a deep link and Back.
