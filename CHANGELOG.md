@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-13
+
 ### Added
 
 - **`asr` command, with `init` and `start`.** The CLI is now `asr` (`agent-session-router` still works as an alias). `asr init` is the first-time setup: it creates your admin key and prints it once, with a banner and next steps; `asr init --new-key` mints another if you lose it. `asr start` runs the router and refuses until `init` has been run. Bare `asr` prints help instead of starting a server.
