@@ -35,35 +35,14 @@ async function shot(page, name) {
   console.log(name, Math.round(fs.statSync(file).size / 1024) + ' kB');
 }
 
+// The site uses one view, a session's overview, in both themes; the page
+// shows the one matching its own theme (system, or the toggle).
 const DESKTOP = { width: 1440, height: 900, deviceScaleFactor: 2 };
 for (const theme of ['light', 'dark']) {
   const page = await open(theme, DESKTOP);
-  await shot(page, `dashboard-${theme}`);
-
   await page.click('::-p-text(fix flaky CI)');
   await page.waitForSelector('::-p-text(Endpoint)');
   await shot(page, `session-${theme}`);
-
-  await page.click('[role="tab"]::-p-text(Activity)');
-  await page.waitForSelector('::-p-text(retries a 503)');
-  await shot(page, `activity-${theme}`);
-
-  await page.click('[role="tab"]::-p-text(Terminal)');
-  await page.waitForSelector('.xterm-rows');
-  await settle(900);
-  await shot(page, `terminal-${theme}`);
-  // The terminal panel on its own (key row + xterm), for the features grid.
-  const panel = await page.$('[role="tabpanel"][data-state="active"]');
-  const file = path.join(OUT, `terminal-panel-${theme}.webp`);
-  await panel.screenshot({ path: file, type: 'webp', quality: 90 });
-  console.log(`terminal-panel-${theme}`, Math.round(fs.statSync(file).size / 1024) + ' kB');
-  await page.close();
-}
-
-const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
-for (const theme of ['light', 'dark']) {
-  const page = await open(theme, PHONE);
-  await shot(page, `mobile-${theme}`);
   await page.close();
 }
 

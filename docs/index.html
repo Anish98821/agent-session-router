@@ -15,9 +15,8 @@
 <!-- The supplied mark. Kept as artwork rather than redrawn: the ink is
      re-coloured per theme and the white background made transparent, so the
      brand circle survives in both. See assets/README for how they're made. -->
-<link rel="icon" type="image/png" href="assets/icon-on-dark.png" media="(prefers-color-scheme: dark)" />
-<link rel="icon" type="image/png" href="assets/icon-on-light.png" media="(prefers-color-scheme: light)" />
-<link rel="apple-touch-icon" href="assets/icon-on-light.png" />
+<link rel="icon" type="image/png" href="assets/icon-tile.png" />
+<link rel="apple-touch-icon" href="assets/icon-tile.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <!-- The app bundles its fonts because it must work offline on localhost.
@@ -39,6 +38,10 @@
      --brand (#06b5e1, from the mark)  = the router itself, and the identity
      --running / --starting / --stopped = session state, as in the app
 
+   The one exception is the hero diagram, where each sender's messages carry
+   that sender's colour (--src-*) so you can follow a message through the
+   router to its session. Those hues appear on the diagram and nowhere else.
+
    They never collide, because the router is not a session. Blue appears on
    the logo, the focus ring, and the router node in the diagram; nowhere else.
    A third saturated colour, or a blue button, breaks both halves at once.
@@ -51,9 +54,13 @@
   --ink: #e8ecf2;
   --ink-dim: #8b94a5;
   --brand: #06b5e1;     /* sampled from the supplied artwork, not eyeballed */
-  --running: #5eead4;
+  --running: #4ade80;
   --starting: #f5b944;
   --stopped: #5a6675;
+  --danger: #fb7185;
+  /* Sender colours, for the diagram's messages only: each input point paints
+     its packets, so you can follow one message from sender to session. */
+  --src-ci: #fb923c; --src-mon: #fb7185; --src-chat: #a78bfa; --src-web: #60a5fa; --src-term: var(--ink);
   --radius: 0.375rem;
   color-scheme: dark;
 }
@@ -69,16 +76,19 @@
      --brand is darkened for the same reason when used as text or a rule; the
      mark itself keeps the true #06b5e1 in both themes, since it is artwork. */
   --brand: #0784a4;
-  --running: #0d9488;
+  --running: #16a34a;
   --starting: #b45309;
   --stopped: #64748b;
+  --danger: #e11d48;
+  --src-ci: #c2410c; --src-mon: #e11d48; --src-chat: #7c3aed; --src-web: #2563eb;
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --void: #fbfcfd; --chassis: #ffffff; --lift: #f1f4f8; --rule: #e3e8ef;
     --ink: #0f141a; --ink-dim: #5c6675; --brand: #0784a4;
-    --running: #0d9488; --starting: #b45309; --stopped: #64748b;
+    --running: #16a34a; --starting: #b45309; --stopped: #64748b; --danger: #e11d48;
+    --src-ci: #c2410c; --src-mon: #e11d48; --src-chat: #7c3aed; --src-web: #2563eb;
     color-scheme: light;
   }
 }
@@ -321,6 +331,8 @@ h1 {
 .sess-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--stopped); }
 .sess-dot.on { background: var(--running); }
 .sess-id { font-weight: 500; }
+/* Claude's mark (simple-icons), in Claude's orange, as in the web UI's AgentIcon. */
+.node > svg.agent-mark { width: 14px; height: 14px; fill: #D97757; }
 
 /* --------------------------------------------------------------- wires --- */
 .gap-cell { position: relative; }
@@ -345,84 +357,31 @@ h1 {
 .gap-out .wires-v { height: calc(100% + var(--node-half-y)); top: calc(var(--node-half-y) * -1); }
 .wire { fill: none; stroke: color-mix(in oklab, var(--ink) 14%, transparent); stroke-width: 1.1; }
 
-/* THE CHOREOGRAPHY IS THE POINT, and it is the thing to preserve if any of
-   these numbers change. Every packet belongs to an *event*: it travels in on
-   one sender's wire and, 1.2s later, the answer leaves for the session that
-   event was addressed to. An earlier version ran the two halves on unrelated
-   delays, so packets arrived at the router and unrelated ones left it —
-   decorative, and quietly contradicting the claim the diagram exists to make.
+/* PACKETS ARE DRIVEN BY THE SCRIPT AT THE END OF THE PAGE, not by CSS
+   keyframes. Senders fire at random intervals, each message in its sender's
+   colour; it travels its sender's wire to the router and only THEN leaves on
+   the wire to its session, so a reply never sets off before its message has
+   arrived. Several messages can be in flight at once.
 
-   One cycle is 12s and carries TEN events, 1.2s apart, alternating between the
-   two running sessions. Travel time is also 1.2s, i.e. 10% of the cycle.
-
-     event i  starts 1.2i  ->  reaches router 1.2i+1.2  ->  lands 1.2i+2.4
-
-   THE INTERVAL EQUALLING THE TRAVEL TIME is what makes it read as continuous:
-   the reply to event i is still crossing the right half while event i+1 is
-   crossing the left, so both halves are always in motion and no packet ever
-   vanishes into a pause. Widen the interval past 1.2s and the diagram goes
-   back to alternating sides with a dead beat between.
-
-   It also keeps the session acknowledgements schedulable as plain evenly
-   spaced animations rather than hand-written multi-flash keyframes: each
-   session is hit every 2.4s. Ten events over five wires means each sender
-   fires twice a cycle, 6s apart. */
+   Packets are DOTS, not strips: a zero-length dash with a round cap draws a
+   circle, and animating stroke-dashoffset from 0 to -100 (pathLength 100)
+   moves it along the wire. */
 .pulse {
   fill: none;
-  /* Packets are DOTS, not strips. A zero-length dash with a round cap draws a
-     circle, so the same dashoffset animation that used to drag a 12-unit strip
-     now moves a single point — a message rather than a laser. */
-  stroke-width: 3.4; stroke-linecap: round;
+  stroke-width: 2.2; stroke-linecap: round;
   stroke-dasharray: 0.01 100; stroke-dashoffset: 0;
-  /* THE RESTING STATE MUST BE INVISIBLE. animation-fill-mode is none, so for
-     the whole of its animation-delay a packet is painted with THIS rule, not
-     with the 0% keyframe — and every packet here has a delay. Without the
-     opacity:0 all twenty sit parked and visible at the start of their wires
-     from page load, so each outbound wire shows a reply already waiting at the
-     router before anything has arrived. It reads as the router answering
-     messages it hasn't received. */
-  opacity: 0;
-  animation: pulse 12s cubic-bezier(.45, .05, .55, .95) infinite;
 }
-.pulse-in { stroke: var(--ink); }
-.pulse-out { stroke: var(--running); }
 /* The vertical wires stretch a 100x100 viewBox into roughly 340x64, so a
-   round cap comes out as a flat horizontal dash — the packets read as ticks
-   rather than dots. non-scaling-stroke takes the stroke out of that transform
-   and the dot is round again. It is applied ONLY here: the horizontal fan is
-   scaled close to uniformly, where it isn't needed, and there is an old note
-   in this file warning that non-scaling-stroke fights pathLength. That warning
-   was about a 12-unit strip, which tiles when the normalisation is lost; a
-   zero-length dash has nothing to tile, and the dot was checked frame by frame
-   across a full traversal before this was kept. */
+   round cap comes out as a flat dash. non-scaling-stroke keeps the dot round;
+   a zero-length dash has nothing to tile, so it doesn't fight pathLength. */
 .wires-v .pulse { vector-effect: non-scaling-stroke; }
-/* THE PACKET MUST BE VISIBLE FOR THE WHOLE TRAVERSAL — 0% to 10%, no fades
-   inside it. An earlier version faded out from 8.5% and the reply faded in
-   over its first 1.5%, which meant the dot vanished about 85% of the way to
-   the router and the answer appeared already 15% down the far side. Nothing
-   ever touched the router, which is the one moment the diagram exists to show.
-   The cut to opacity 0 happens immediately AFTER arrival, and only because a
-   dot parked at dashoffset -100 would otherwise sit on the destination for the
-   remaining 90% of the cycle. */
-@keyframes pulse {
-  0%      { stroke-dashoffset: 0;    opacity: 1; }
-  10%     { stroke-dashoffset: -100; opacity: 1; }
-  10.001% { opacity: 0; }
-  100%    { stroke-dashoffset: -100; opacity: 0; }
-}
 
-/* Delivery acknowledgement. The router deliberately has none — it was a third
-   pulsing thing in the middle of the frame and it fought the packets for
-   attention. Scoped to .on, since the stopped session is never delivered to
-   and so never lights. Even events land on the first session and odd ones on
-   the second, which puts them half a period apart. */
-.sess-dot.on { animation: ack-sess 2.4s linear infinite; }
-.col-out .node:nth-child(1) .sess-dot.on { animation-delay: 0s; }
-.col-out .node:nth-child(2) .sess-dot.on { animation-delay: 1.2s; }
+/* Delivery acknowledgement: the session's dot rings in the colour of the
+   message it just received. Set by the script through --ack. */
+.sess-dot.ack { animation: ack-sess .9s ease-out; }
 @keyframes ack-sess {
-  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--running) 60%, transparent); }
-  28%  { box-shadow: 0 0 0 6px color-mix(in oklab, var(--running) 0%, transparent); }
-  100% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--running) 0%, transparent); }
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ack, var(--running)) 70%, transparent); }
+  100% { box-shadow: 0 0 0 7px color-mix(in oklab, var(--ack, var(--running)) 0%, transparent); }
 }
 
 /* Below this the fan cannot be read at any scale, so the same nodes stack and
@@ -445,8 +404,8 @@ h1 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse { animation: none; opacity: 0; }
-  .sess-dot.on { animation: none; }
+  .pulse { display: none; }
+  .sess-dot.ack { animation: none; }
 }
 
 /* ----------------------------------------------------------- install --- */
@@ -552,9 +511,6 @@ td:first-child { white-space: nowrap; }
 }
 .note strong { color: var(--ink); font-weight: 500; }
 
-.req { list-style: none; margin: 22px 0 0; padding: 0; font-size: 13.5px; color: var(--ink-dim); }
-.req li { padding: 9px 0 9px 20px; border-bottom: 1px solid var(--rule); position: relative; }
-.req li::before { content: ""; position: absolute; left: 2px; top: 17px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-dim); }
 
 /* ------------------------------------------------------------- shots --- */
 /* Screenshots carry the claims the copy used to spell out. They are the real
@@ -572,29 +528,13 @@ td:first-child { white-space: nowrap; }
 /* The phone capture is 390px wide at 1x — upscaled, it just looks blurry. */
 .shot-narrow { max-width: 330px; }
 
-/* --------------------------------------------------------------- faq --- */
-/* Every caveat that used to sit in the reading path lives here instead. It is
-   <details>, so the answers are in the DOM for search and for anyone who wants
-   them, and out of the way of everyone who does not. */
-.faq { margin-top: 30px; border-top: 1px solid var(--rule); }
-.faq details { border-bottom: 1px solid var(--rule); }
-.faq summary {
-  cursor: pointer; padding: 15px 0; font-size: 13.5px;
-  display: flex; gap: 12px; align-items: baseline;
-  list-style: none; /* Firefox */
-}
-.faq summary::-webkit-details-marker { display: none; }
-.faq summary::before { content: "+"; color: var(--ink-dim); flex: none; width: 10px; }
-.faq details[open] summary::before { content: "\2013"; }
-.faq summary:hover { color: var(--ink); }
-.faq .a { margin: 0 0 18px; padding-left: 22px; font-size: 13.5px; color: var(--ink-dim); max-width: 72ch; }
-
 footer { margin-top: 104px; border-top: 1px solid var(--rule); padding: 26px 0 52px; }
 .foot-in { display: flex; flex-wrap: wrap; gap: 14px 22px; justify-content: space-between; font-size: 12.5px; color: var(--ink-dim); }
+.byline { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--ink); text-decoration: none; }
+.byline .mark { width: 9px; height: 9px; border-radius: 50%; background: var(--brand); transition: transform .2s; }
+.byline:hover .mark { transform: scale(1.15); }
 .foot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .foot-links a:hover { color: var(--ink); }
-.foot-word { padding: 7px 10px; border-radius: var(--radius); transition: color .15s, background .15s; }
-.foot-word:hover { background: var(--lift); }
 
 /* ===================================================== modern layer ===== */
 /* Everything below refines the original rather than replacing it: same
@@ -667,24 +607,41 @@ h2 { font-size: clamp(1.8rem, 3.8vw, 2.6rem); line-height: 1.1; }
   border: 1px solid color-mix(in oklab, var(--ink) 12%, transparent);
   box-shadow: 0 40px 100px -40px color-mix(in oklab, var(--brand) 40%, transparent), 0 20px 50px -30px rgba(0,0,0,.6);
 }
-.browser-bar, .term-bar {
-  display: flex; align-items: center; gap: 7px; padding: 11px 14px;
-  border-bottom: 1px solid #212936; background: #13171f;
+/* The browser chrome follows the page theme, like the capture inside it. The
+   terminal window in "How it works" shares the same title bar; only its body
+   stays dark, since a terminal is dark either way.
+   Three columns (lights | address | spacer of equal width) centre the address
+   for real instead of nudging it. */
+.browser { background: var(--void); }
+.browser .browser-bar, .term .term-bar {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  height: 42px; padding: 0 16px;
+  background: var(--lift); border-bottom: 1px solid var(--rule);
 }
-.browser-bar span, .term-bar span { width: 10px; height: 10px; border-radius: 50%; background: #2a3240; }
-.browser-bar em, .term-bar em { font-style: normal; font-size: 11.5px; color: #8b94a5; margin-left: 10px; }
-.browser-bar em { margin: 0 auto; padding: 3px 16px; border-radius: 6px; background: #0a0c10; transform: translateX(-20px); }
+.browser .lights, .term .lights { display: flex; gap: 8px; font-style: normal; }
+.browser .lights b, .term .lights b { width: 11px; height: 11px; border-radius: 50%; }
+.browser .lights b:nth-child(1), .term .lights b:nth-child(1) { background: #ff5f57; }
+.browser .lights b:nth-child(2), .term .lights b:nth-child(2) { background: #febc2e; }
+.browser .lights b:nth-child(3), .term .lights b:nth-child(3) { background: #28c840; }
+.browser .browser-bar .addr, .term .term-bar .addr {
+  display: inline-flex; align-items: center; gap: 7px; font-style: normal;
+  margin: 0; min-width: min(340px, 50vw); justify-content: center;
+  padding: 5px 18px; border-radius: 8px;
+  font-size: 12px; color: var(--ink-dim);
+  background: var(--chassis); border: 1px solid var(--rule);
+}
+.browser .addr svg, .term .addr svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .browser img { display: block; width: 100%; height: auto; }
-/* The gallery: one browser frame, four views, light or dark with the page. */
-.tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 18px; }
-.tabs button {
-  font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 999px; cursor: pointer;
-  color: var(--ink-dim); background: transparent; border: 1px solid var(--rule);
-  transition: color .15s, background .15s, border-color .15s;
+/* .browser img sets display:block, which outranks the plain .on-dark/.on-light
+   swap, so both captures showed in either theme. Repeat the swap at this
+   specificity: only the capture matching the page's theme is shown. */
+.browser img.on-light { display: none; }
+:root[data-theme="light"] .browser img.on-dark { display: none; }
+:root[data-theme="light"] .browser img.on-light { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .browser img.on-dark { display: none; }
+  :root:not([data-theme="dark"]) .browser img.on-light { display: block; }
 }
-.tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { color: var(--ink); background: var(--lift); border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); }
-#proof .shot figcaption { text-align: center; margin-left: auto; margin-right: auto; }
 
 /* why: the router side carries the light */
 .panel { border-radius: 12px; padding: 24px; }
@@ -694,16 +651,51 @@ h2 { font-size: clamp(1.8rem, 3.8vw, 2.6rem); line-height: 1.1; }
   background: linear-gradient(160deg, color-mix(in oklab, var(--brand) 10%, var(--chassis)), var(--chassis) 60%);
 }
 .panel-hi .panel-tag { color: var(--brand); border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); }
+#features .panel-icon { margin-bottom: 16px; }
+#expose .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+#expose .panel-tag { margin-bottom: 0; }
+#expose .two { align-items: stretch; }
+#expose .panel h3 { font-size: 17px; }
+.guard {
+  margin-top: 26px; display: flex; align-items: stretch; padding: 0; overflow: hidden;
+  border-color: color-mix(in oklab, var(--danger) 45%, var(--rule));
+  background: color-mix(in oklab, var(--danger) 7%, var(--chassis));
+}
+.guard:hover { border-color: color-mix(in oklab, var(--danger) 45%, var(--rule)); }
+/* [ icon | text ]: the icon gets a narrow cell of its own, split off by a rule. */
+.guard-icon {
+  flex: none; display: grid; place-items: center; width: 64px;
+  color: var(--danger); border-right: 1px solid color-mix(in oklab, var(--danger) 30%, var(--rule));
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+}
+.guard-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.guard-body { padding: 18px 22px; }
+#expose .guard h3 { font-size: 15px; line-height: 1.3; margin: 0 0 3px; color: var(--danger); }
+.guard p { line-height: 1.5; }
+#why .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+#why .panel-tag { margin-bottom: 0; }
+.panel-icon {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
+  border: 1px solid var(--rule); background: var(--lift); color: var(--ink-dim);
+}
+.panel-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.panel-hi .panel-icon { color: var(--brand); border-color: color-mix(in oklab, var(--brand) 45%, var(--rule)); background: color-mix(in oklab, var(--brand) 12%, var(--chassis)); }
+#why .panel h3 { font-size: 17px; margin-bottom: 14px; }
+.ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.ticks li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-dim); }
+.panel-hi .ticks li { color: var(--ink); }
+.ticks svg { flex: none; width: 16px; height: 16px; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.mark-x { stroke: var(--stopped); }
+.mark-v { stroke: var(--running); }
 
 /* how: three steps across, then one terminal */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-.step { grid-template-columns: 1fr; gap: 12px; padding: 22px; border: 1px solid var(--rule); border-radius: 12px; background: var(--chassis); }
+/* Each step is a .panel with the install cards' header (number + title on one
+   line), so the two numbered sections look and behave the same. */
+.step { display: block; }
 .step:last-child { border-bottom: 1px solid var(--rule); }
-.step::before {
-  content: counter(s); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 12.5px; color: var(--brand); padding: 0;
-  border: 1px solid color-mix(in oklab, var(--brand) 45%, var(--rule));
-}
+.step::before { content: none; }
+.step .icard-head h3 { font-size: 16px; }
 @media (max-width: 780px) { .steps { grid-template-columns: 1fr; } }
 .term { margin-top: 14px; border-radius: 12px; overflow: hidden; border: 1px solid #212936; background: #0a0c10; }
 .term pre { border: 0; border-radius: 0; background: #0a0c10; padding: 20px 22px; font-size: 13.5px; }
@@ -711,38 +703,45 @@ h2 { font-size: clamp(1.8rem, 3.8vw, 2.6rem); line-height: 1.1; }
 .term .c-dim { color: #8b94a5; }
 .term .c-run { color: #4ade80; }
 
-/* features: a bento grid; the two big cells carry real captures */
-.bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 34px; }
-.bento .b-term { grid-column: span 2; }
-.bento .b-mobile { grid-row: span 2; display: flex; flex-direction: column; }
-.bento img { display: block; width: 100%; height: auto; margin-top: 18px; border-radius: 8px; border: 1px solid var(--rule); }
-.b-term img { aspect-ratio: 16 / 8; object-fit: cover; object-position: top left; }
-.b-mobile img { width: 72%; margin: auto auto 0; padding-top: 18px; border: 0; border-radius: 14px; }
-@media (max-width: 860px) { .bento { grid-template-columns: 1fr 1fr; } .bento .b-mobile { grid-row: auto; } }
-@media (max-width: 560px) { .bento { grid-template-columns: 1fr; } .bento .b-term { grid-column: auto; } }
-
-/* security note keeps the amber edge from the original .note */
-#security .panel { border-left: 2px solid var(--starting); }
-
 /* install: command and requirements side by side */
-.install { display: grid; grid-template-columns: 1.1fr 1fr; gap: 36px; align-items: start; margin-top: 30px; }
-.install .term { margin-top: 0; }
-.install .req { margin-top: 0; }
-@media (max-width: 780px) { .install { grid-template-columns: 1fr; gap: 24px; } }
-
-.faq summary { font-size: 14.5px; padding: 18px 0; }
-
-/* closing call to action */
-.cta {
-  text-align: center; padding: 68px 28px; border-radius: 20px;
-  border: 1px solid color-mix(in oklab, var(--brand) 30%, var(--rule));
-  background:
-    radial-gradient(ellipse 70% 90% at 50% 0%, color-mix(in oklab, var(--brand) 15%, transparent), transparent 70%),
-    var(--chassis);
+.install-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 30px; }
+@media (max-width: 860px) { .install-grid { grid-template-columns: 1fr; } }
+.icard { display: flex; flex-direction: column; min-width: 0; }
+.icard-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.icard-head h3 { margin: 0; font-size: 16px; }
+.num {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  font-size: 13px; font-weight: 500; color: var(--brand);
+  border: 1px solid color-mix(in oklab, var(--brand) 45%, var(--rule));
+  background: color-mix(in oklab, var(--brand) 12%, var(--chassis));
 }
-.cta h2 { margin: 0 auto 14px; }
-.cta .lede { margin: 0 auto; }
-@media (max-width: 640px) { .cta { padding: 44px 18px; } }
+.icard p { margin-bottom: 20px; }
+.cmd-row {
+  margin-top: auto; position: relative; overflow: hidden;
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+  background: var(--lift); border: 1px solid var(--rule); border-radius: 8px;
+  padding-right: 40px; color: var(--ink);
+}
+.cmd-row .c {
+  display: block; padding: 11px 6px 9px 13px; overflow-x: auto; white-space: nowrap;
+  scrollbar-width: thin; scrollbar-color: var(--rule) transparent;
+}
+.cmd-row .c::-webkit-scrollbar { height: 4px; }
+.cmd-row .c::-webkit-scrollbar-track { background: transparent; }
+.cmd-row .c::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 4px; }
+.cmd-row .p { color: var(--brand); }
+.copy-ic {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  width: 30px; height: 30px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: transparent; color: var(--ink-dim); cursor: pointer;
+}
+.copy-ic:hover { color: var(--ink); background: var(--chassis); }
+.copy-ic svg { grid-area: 1 / 1; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.copy-ic .ic-check { display: none; color: var(--running); }
+.copy-ic.done .ic-copy { display: none; }
+.copy-ic.done .ic-check { display: block; }
+
+
 footer { margin-top: 96px; }
 </style>
 </head>
@@ -751,16 +750,14 @@ footer { margin-top: 96px; }
 <header class="top">
   <div class="wrap top-in">
     <div class="brand">
-      <img class="brand-mark on-dark" src="assets/icon-on-dark.png" alt="" width="26" height="26" />
-      <img class="brand-mark on-light" src="assets/icon-on-light.png" alt="" width="26" height="26" />
+      <img class="brand-mark" src="assets/icon-tile.png" alt="" width="26" height="26" />
       <span class="brand-name">agent session router</span>
     </div>
     <nav class="top-nav" aria-label="Sections">
-      <a href="#proof">Product</a>
       <a href="#how">How it works</a>
-      <a href="#features">Features</a>
+      <a href="#features">Web UI</a>
+      <a href="#expose">Go public</a>
       <a href="#install">Install</a>
-      <a href="#faq">FAQ</a>
     </nav>
     <nav class="top-links">
       <!-- Icons rather than words: these two are the destinations everyone
@@ -790,11 +787,10 @@ footer { margin-top: 96px; }
 
   <section class="wrap hero">
     <a class="pill" href="https://github.com/Anish98821/agent-session-router"><span class="pill-dot"></span>Open source and self-hosted. Works with Claude Code.</a>
-    <h1>Route anything into the session that should handle it.</h1>
+    <h1>Every session gets an address. Post to it.</h1>
     <p class="hero-sub prose">
-      An always-on coding agent you can post to. CI, monitoring, chat and your
-      own keystrokes all land in <strong>one specific live session</strong>,
-      addressed by id.
+      CI failures, alerts, chat and your own keystrokes, delivered to
+      <strong>the live session they're meant for</strong>.
     </p>
 
     <div class="hero-actions">
@@ -812,26 +808,26 @@ footer { margin-top: 96px; }
       <span>MIT</span>
     </p>
     <div class="stage">
-      <div class="flow" role="img" aria-label="Five senders — CI, monitoring, chat, the web UI and a terminal — all converge on one router. The router delivers each event to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
+      <div class="flow" role="img" aria-label="Five senders — CI, monitoring, chat, the web UI and a terminal — all converge on one router. Messages arrive at random, colour-coded by sender; the router delivers each to one addressed session out of three: two running, one stopped. The stopped session receives nothing.">
         <div class="col-in" aria-hidden="true">
           <div class="node">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <svg style="color:var(--src-ci)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
             <span class="node-label">CI / build</span>
           </div>
           <div class="node">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <svg style="color:var(--src-mon)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
             <span class="node-label">monitoring</span>
           </div>
           <div class="node">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <svg style="color:var(--src-chat)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span class="node-label">chat</span>
           </div>
           <div class="node">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <svg style="color:var(--src-web)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             <span class="node-label">web UI</span>
           </div>
           <div class="node">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <svg style="color:var(--src-term)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             <span class="node-label">terminal</span>
           </div>
         </div>
@@ -843,16 +839,6 @@ footer { margin-top: 96px; }
               <path class="wire" d="M0,50 L100,50"/>
               <path class="wire" d="M0,70 C55,70 45,50 100,50"/>
               <path class="wire" d="M0,90 C55,90 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s" d="M0,10 C55,10 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s" d="M0,30 C55,30 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s" d="M0,50 L100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.6s" d="M0,70 C55,70 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.8s" d="M0,90 C55,90 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:6s" d="M0,10 C55,10 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:7.2s" d="M0,30 C55,30 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:8.4s" d="M0,50 L100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:9.6s" d="M0,70 C55,70 45,50 100,50"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:10.8s" d="M0,90 C55,90 45,50 100,50"/>
             </g>
           </svg>
           <svg class="wires wires-v" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -862,16 +848,6 @@ footer { margin-top: 96px; }
               <path class="wire" d="M50,0 L50,100"/>
               <path class="wire" d="M62,0 C62,58 50,42 50,100"/>
               <path class="wire" d="M74,0 C74,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:0s" d="M26,0 C26,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:1.2s" d="M38,0 C38,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:2.4s" d="M50,0 L50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:3.6s" d="M62,0 C62,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:4.8s" d="M74,0 C74,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:6s" d="M26,0 C26,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:7.2s" d="M38,0 C38,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:8.4s" d="M50,0 L50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:9.6s" d="M62,0 C62,58 50,42 50,100"/>
-              <path class="pulse pulse-in" pathLength="100" style="animation-delay:10.8s" d="M74,0 C74,58 50,42 50,100"/>
             </g>
           </svg>
         </div>
@@ -888,16 +864,6 @@ footer { margin-top: 96px; }
               <path class="wire" d="M0,50 C55,50 45,16.67 100,16.67"/>
               <path class="wire" d="M0,50 L100,50"/>
               <path class="wire" d="M0,50 C55,50 45,83.33 100,83.33"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:1.2s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.4s" d="M0,50 L100,50"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:3.6s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.8s" d="M0,50 L100,50"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:6s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:7.2s" d="M0,50 L100,50"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:8.4s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:9.6s" d="M0,50 L100,50"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:10.8s" d="M0,50 C55,50 45,16.67 100,16.67"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:12s" d="M0,50 L100,50"/>
             </g>
           </svg>
           <svg class="wires wires-v" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -905,73 +871,55 @@ footer { margin-top: 96px; }
               <path class="wire" d="M50,0 C50,58 33,42 33,100"/>
               <path class="wire" d="M50,0 L50,100"/>
               <path class="wire" d="M50,0 C50,58 67,42 67,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:1.2s" d="M50,0 C50,58 33,42 33,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:2.4s" d="M50,0 L50,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:3.6s" d="M50,0 C50,58 33,42 33,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:4.8s" d="M50,0 L50,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:6s" d="M50,0 C50,58 33,42 33,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:7.2s" d="M50,0 L50,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:8.4s" d="M50,0 C50,58 33,42 33,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:9.6s" d="M50,0 L50,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:10.8s" d="M50,0 C50,58 33,42 33,100"/>
-              <path class="pulse pulse-out" pathLength="100" style="animation-delay:12s" d="M50,0 L50,100"/>
             </g>
           </svg>
         </div>
         <div class="col-out" aria-hidden="true">
           <div class="node">
-            <span class="sess-dot on"></span><span class="sess-id">sess_a1f3</span><span class="node-sub">~/code/api</span>
+            <span class="sess-dot on"></span><svg class="agent-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg><span class="sess-id">Payments API</span><span class="node-sub">sess_a1f3</span>
           </div>
           <div class="node">
-            <span class="sess-dot on"></span><span class="sess-id">sess_b7c2</span><span class="node-sub">~/code/web</span>
+            <span class="sess-dot on"></span><svg class="agent-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg><span class="sess-id">Marketing site</span><span class="node-sub">sess_b7c2</span>
           </div>
           <div class="node">
-            <span class="sess-dot"></span><span class="sess-id">sess_c9d4</span><span class="node-sub">~/infra</span>
+            <span class="sess-dot"></span><svg class="agent-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg><span class="sess-id">Nightly deploy</span><span class="node-sub">sess_c9d4</span>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="wrap section" id="proof">
-    <p class="eyebrow">In the app</p>
-    <h2>Every session, one place.</h2>
-    <figure class="shot">
-      <div class="tabs" role="tablist" aria-label="Screens">
-        <button type="button" role="tab" aria-selected="true" data-shot="dashboard">Dashboard</button>
-        <button type="button" role="tab" aria-selected="false" data-shot="session">Session</button>
-        <button type="button" role="tab" aria-selected="false" data-shot="activity">Activity</button>
-        <button type="button" role="tab" aria-selected="false" data-shot="terminal">Terminal</button>
-      </div>
-      <div class="browser">
-        <div class="browser-bar"><span></span><span></span><span></span><em>127.0.0.1:4500</em></div>
-        <img id="shot-dark" class="on-dark" src="assets/shots/dashboard-dark.webp" width="2880" height="1800" alt="The router's dashboard: active sessions grouped by project, with live status." />
-        <img id="shot-light" class="on-light" src="assets/shots/dashboard-light.webp" width="2880" height="1800" alt="The router's dashboard: active sessions grouped by project, with live status." />
-      </div>
-    </figure>
-  </section>
-
   <section class="wrap section" id="why">
     <p class="eyebrow">The problem</p>
     <h2>A running agent has no inbox.</h2>
     <p class="lede prose">
-      Your session already knows the repo. Every integration you bolt on starts
-      one that doesn't.
+      Your session already has the context. A webhook can't reach it, so every
+      integration starts a fresh agent from zero.
     </p>
     <div class="two">
       <div class="panel">
-        <span class="panel-tag">Without a router</span>
-        <h3>A new session, every time</h3>
-        <p class="prose">
-          The webhook starts an agent that re-reads what yours already knew.
-        </p>
+        <div class="panel-head">
+          <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span>
+          <span class="panel-tag">Without a router</span>
+        </div>
+        <h3>Every event starts from zero</h3>
+        <ul class="ticks">
+          <li><svg class="mark-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Starts with none of your context</li>
+          <li><svg class="mark-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Doesn't know what's been decided</li>
+          <li><svg class="mark-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Forgets everything when it's done</li>
+        </ul>
       </div>
       <div class="panel panel-hi">
-        <span class="panel-tag">With one</span>
-        <h3>The session you're already in</h3>
-        <p class="prose">
-          The event is addressed by id. It arrives with the context intact.
-        </p>
+        <div class="panel-head">
+          <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
+          <span class="panel-tag">With one</span>
+        </div>
+        <h3>Mail lands in the session you're in</h3>
+        <ul class="ticks">
+          <li><svg class="mark-v" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Already has the full context</li>
+          <li><svg class="mark-v" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Knows what's been decided</li>
+          <li><svg class="mark-v" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Remembers it for next time</li>
+        </ul>
       </div>
     </div>
   </section>
@@ -981,28 +929,22 @@ footer { margin-top: 96px; }
     <h2>Start a session, then post to its id.</h2>
 
     <ol class="steps">
-      <li class="step">
-        <div>
-          <h3>Start a session in a folder</h3>
-          <p class="prose">One POST. You get an id back.</p>
-        </div>
+      <li class="step panel">
+        <div class="icard-head"><span class="num">1</span><h3>Start a session in a folder</h3></div>
+        <p class="prose">One POST. You get an id back.</p>
       </li>
-      <li class="step">
-        <div>
-          <h3>Point anything at that id</h3>
-          <p class="prose">CI, monitoring, a cron job, the web UI, a chat bot.</p>
-        </div>
+      <li class="step panel">
+        <div class="icard-head"><span class="num">2</span><h3>Point anything at that id</h3></div>
+        <p class="prose">CI, monitoring, a cron job, the web UI, a chat bot.</p>
       </li>
-      <li class="step">
-        <div>
-          <h3>The answer comes back out</h3>
-          <p class="prose">To your <code>callback_url</code>, when the agent replies.</p>
-        </div>
+      <li class="step panel">
+        <div class="icard-head"><span class="num">3</span><h3>The answer comes back out</h3></div>
+        <p class="prose">To your <code>callback_url</code>, when the agent replies.</p>
       </li>
     </ol>
 
     <div class="term">
-      <div class="term-bar"><span></span><span></span><span></span><em>~/code</em></div>
+      <div class="term-bar"><i class="lights" aria-hidden="true"><b></b><b></b><b></b></i><em class="addr"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>~/code</em><i aria-hidden="true"></i></div>
       <pre><code><span class="c-dim"># start a session in a project</span>
 curl -X POST localhost:4500/sessions \
   -d '{"agentType":"claude",
@@ -1017,176 +959,103 @@ curl -X POST localhost:4500/webhooks/sess_abc123 \
 
 <span class="c-run">202</span> <span class="c-dim">handed to the session</span></code></pre>
     </div>
-    <!-- docs/ carries .nojekyll, so a relative architecture.md is served as raw
-         text rather than rendered. Point at the blob URL, which renders. -->
-    <p class="hero-links" style="margin-top:26px">
-      <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/architecture.md">How it's wired underneath</a>
-      <span>pty, MCP channel, one port per session</span>
-    </p>
   </section>
 
   <section class="wrap section" id="features">
-    <p class="eyebrow">What's in it</p>
-    <h2>A session manager, not just a webhook sink.</h2>
-    <div class="bento">
-      <div class="panel b-term">
-        <h3>Browser terminal</h3>
-        <p class="prose">Attach to any session's pty from the web UI. Detaching never kills it.</p>
-        <img class="on-dark" src="assets/shots/terminal-panel-dark.webp" width="1696" height="1240" loading="lazy" alt="A session's terminal in the web UI, with control-key buttons above the live Claude Code output." />
-        <img class="on-light" src="assets/shots/terminal-panel-light.webp" width="1696" height="1240" loading="lazy" alt="A session's terminal in the web UI, with control-key buttons above the live Claude Code output." />
+    <p class="eyebrow">Web UI</p>
+    <h2>Every session, at a glance.</h2>
+    <p class="lede prose">
+      Comes with a web UI for managing your sessions: see what's running, start
+      new ones and jump into any of them from the browser.
+    </p>
+    <figure class="shot">
+      <div class="browser">
+        <div class="browser-bar"><i class="lights" aria-hidden="true"><b></b><b></b><b></b></i><em class="addr"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>127.0.0.1:4500</em><i aria-hidden="true"></i></div>
+        <img class="on-dark" src="assets/shots/session-dark.webp" width="2880" height="1800" loading="lazy" alt="A session's overview: its webhook endpoint, a box for sending a test event, and its details." />
+        <img class="on-light" src="assets/shots/session-light.webp" width="2880" height="1800" loading="lazy" alt="A session's overview: its webhook endpoint, a box for sending a test event, and its details." />
       </div>
-      <div class="panel b-mobile">
-        <h3>On your phone, too</h3>
+    </figure>
+    <div class="grid3">
+      <div class="panel">
+        <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+        <h3>Live status</h3>
+        <p class="prose">Every session and what it's doing, updated live.</p>
+      </div>
+      <div class="panel">
+        <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
+        <h3>A terminal in the browser</h3>
+        <p class="prose">Open any session's terminal. Closing the tab never stops it.</p>
+      </div>
+      <div class="panel">
+        <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></span>
+        <h3>Works on your phone</h3>
         <p class="prose">Check on a session from anywhere you can reach the router.</p>
-        <img class="on-dark" src="assets/shots/mobile-dark.webp" width="1170" height="2532" loading="lazy" alt="The router's dashboard at phone width." />
-        <img class="on-light" src="assets/shots/mobile-light.webp" width="1170" height="2532" loading="lazy" alt="The router's dashboard at phone width." />
-      </div>
-      <div class="panel">
-        <h3>Scoped keys</h3>
-        <p class="prose">CI gets a key that can post events and nothing else.</p>
-      </div>
-      <div class="panel">
-        <h3>Resume after a restart</h3>
-        <p class="prose">Same id, same conversation. Senders keep working.</p>
-      </div>
-      <div class="panel">
-        <h3>Dashboard</h3>
-        <p class="prose">Every session, grouped by repo, with live status.</p>
-      </div>
-      <div class="panel">
-        <h3>Web UI PIN</h3>
-        <p class="prose">A second factor over the browser. Locks when idle.</p>
-      </div>
-      <div class="panel">
-        <h3>Agent-agnostic core</h3>
-        <p class="prose">Claude Code ships working. A Codex adapter is next.</p>
-      </div>
-      <div class="panel">
-        <h3>Loopback by default</h3>
-        <p class="prose">Binds <code>127.0.0.1</code>. Refuses a public bind with no key.</p>
       </div>
     </div>
   </section>
 
-  <section class="wrap section" id="security">
-    <p class="eyebrow">Before you expose it</p>
-    <h2>This API spawns processes and hands out a shell.</h2>
+  <section class="wrap section" id="expose">
+    <p class="eyebrow">Reach it from anywhere</p>
+    <h2>Open it up to the internet.</h2>
     <p class="lede prose">
-      A mistake here is remote code execution, not a data leak, so the defaults
-      are closed.
+      The router only listens on your machine. To let CI, chat or your phone
+      reach it, put a tunnel or a reverse proxy in front.
     </p>
     <div class="two">
       <div class="panel">
-        <h3>Closed by default</h3>
-        <p class="prose">Loopback bind, a <code>workDir</code> allowlist, and no public start without a key.</p>
+        <div class="panel-head">
+          <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg></span>
+          <span class="panel-tag">Tunnel</span>
+        </div>
+        <h3>No open ports</h3>
+        <p class="prose">Run Cloudflare Tunnel next to the router and get a public hostname without touching your firewall.</p>
       </div>
       <div class="panel">
-        <h3>Not a substitute for a proxy</h3>
-        <p class="prose">Publishing it? Put Cloudflare Access in front of the hostname too.</p>
+        <div class="panel-head">
+          <span class="panel-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg></span>
+          <span class="panel-tag">Reverse proxy</span>
+        </div>
+        <h3>Your own domain</h3>
+        <p class="prose">Point Caddy or nginx at <code>127.0.0.1:4500</code> and let it handle HTTPS.</p>
       </div>
+    </div>
+    <div class="panel guard" role="note">
+      <span class="guard-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+      <div class="guard-body">
+        <h3>Set a web UI PIN before you expose it</h3>
+        <p class="prose">Every request already needs a key. The PIN adds a second lock on the browser and re-locks it when idle. Set it in Settings.</p>
+      </div>
+    </div>
     </div>
   </section>
 
   <section class="wrap section" id="install">
     <p class="eyebrow">Install</p>
-    <h2>Run it on your own machine.</h2>
-
-    <div class="install">
-      <div>
-        <div class="term">
-          <div class="term-bar"><span></span><span></span><span></span><em>terminal</em></div>
-<pre><code>npm install -g agent-session-router
-agent-session-router --port 4500</code></pre>
+    <h2>Three commands. That's it.</h2>
+    <div class="install-grid">
+      <div class="panel icard">
+        <div class="icard-head"><span class="num">1</span><h3>Grab the package</h3></div>
+        <p class="prose">Installs the <code>asr</code> CLI globally. Node 20 or newer.</p>
+        <div class="cmd-row">
+          <span class="c"><span class="p">$</span> npm install -g agent-session-router</span>
+          <button class="copy-ic" type="button" data-copy="npm install -g agent-session-router" aria-label="Copy install command"><svg class="ic-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="ic-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg></button>
         </div>
-        <p class="lede prose" style="margin-top:18px">Then open <code>http://127.0.0.1:4500</code>.</p>
       </div>
-      <ul class="req prose">
-      <li>Node.js 20 or newer</li>
-      <li>The <code>claude</code> CLI on your <code>PATH</code></li>
-      <li>A Claude account with Channels available (research preview at time of writing)</li>
-      <li>Prebuilt on macOS and Windows; Linux compiles <code>node-pty</code></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="wrap section" id="faq">
-    <p class="eyebrow">FAQ</p>
-    <h2>Common questions.</h2>
-
-    <div class="faq">
-      <details>
-        <summary>Which agents does it support?</summary>
-        <p class="a prose">
-          Claude Code works today. The core — registry, REST API, webhook
-          ingestion — knows nothing about any specific CLI; it calls a
-          <code>SessionAdapter</code>. The Codex CLI adapter is a stub that
-          returns <code>501</code>.
-        </p>
-      </details>
-      <details>
-        <summary>Installing on Linux, or in Docker, fails at <code>npm install</code></summary>
-        <p class="a prose">
-          There's no prebuilt <code>node-pty</code> for your platform, so it
-          falls back to <code>node-gyp</code> and needs a toolchain present
-          <em>before</em> you install — a stock <code>node:*-slim</code> image
-          or a minimal CI runner won't have one. Run
-          <code>apt-get install -y python3 build-essential</code> first, and use
-          a glibc base rather than Alpine: the native addon will not load
-          against musl.
-        </p>
-      </details>
-      <details>
-        <summary>Can I put it on the public internet?</summary>
-        <p class="a prose">
-          It refuses to start on a non-loopback interface without a key. Add an
-          identity layer such as Cloudflare Access over the whole hostname as
-          well — a key is defence in depth, not a replacement for one. Note that
-          once the router has been reached through a proxy it will no longer
-          mint a first key or let you disable authentication, even from
-          localhost: <code>cloudflared</code> connects from localhost too, so a
-          loopback source address proves nothing about who is calling.
-        </p>
-      </details>
-      <details>
-        <summary>What survives restarting the router?</summary>
-        <p class="a prose">
-          The session record, its id and its conversation — <code>resume</code>
-          relaunches the agent on the same transcript, so senders and callbacks
-          keep working. Not carried over, and worth knowing: the pid, the
-          channel port and token, terminal scrollback, anything in flight at the
-          moment of the restart, and the event history. This is a relaunch, not
-          a reattach — the router owns the pty, so the old process died with it.
-        </p>
-      </details>
-      <details>
-        <summary>Does my code or my events go anywhere?</summary>
-        <p class="a prose">
-          No. The router is a process on your machine talking to a CLI on your
-          machine. It has no backend, no telemetry and no account. Outbound
-          traffic happens only when you set a <code>callback_url</code>, and
-          that goes where you point it.
-        </p>
-      </details>
-      <details>
-        <summary>Why a pseudo-terminal, rather than just spawning the CLI?</summary>
-        <p class="a prose">
-          Claude Code's Channels feature checks for a genuine interactive
-          terminal; a piped child process is treated as non-interactive and
-          errors out. The pty is also what makes the browser terminal possible.
-          The full picture is in
-          <a href="https://github.com/Anish98821/agent-session-router/blob/main/docs/architecture.md">architecture.md</a>.
-        </p>
-      </details>
-    </div>
-  </section>
-
-  <section class="wrap section">
-    <div class="cta">
-      <h2>Give your agents an inbox.</h2>
-      <p class="lede prose">Install it, start a session, and post your first event in about a minute.</p>
-      <div class="hero-actions">
-        <div class="cmd"><code id="cmd-text-2">npm install -g agent-session-router</code><button class="copy" data-target="cmd-text-2" type="button">Copy</button></div>
-        <a class="btn-ghost" href="https://github.com/Anish98821/agent-session-router/blob/main/README.md">Read the docs</a>
+      <div class="panel icard">
+        <div class="icard-head"><span class="num">2</span><h3>Create your key</h3></div>
+        <p class="prose">Sets up the router and prints your admin key. It is shown only once, so copy it.</p>
+        <div class="cmd-row">
+          <span class="c"><span class="p">$</span> asr init</span>
+          <button class="copy-ic" type="button" data-copy="asr init" aria-label="Copy init command"><svg class="ic-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="ic-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg></button>
+        </div>
+      </div>
+      <div class="panel icard">
+        <div class="icard-head"><span class="num">3</span><h3>Start the router</h3></div>
+        <p class="prose">Runs the router and web UI on <code>127.0.0.1:4500</code>. Sign in with your key.</p>
+        <div class="cmd-row">
+          <span class="c"><span class="p">$</span> asr start</span>
+          <button class="copy-ic" type="button" data-copy="asr start" aria-label="Copy start command"><svg class="ic-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="ic-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg></button>
+        </div>
       </div>
     </div>
   </section>
@@ -1195,7 +1064,7 @@ agent-session-router --port 4500</code></pre>
 
 <footer>
   <div class="wrap foot-in">
-    <span>MIT</span>
+    <span>© 2026 · MIT · built by<a class="byline" href="https://anishu.dev" target="_blank" rel="noopener"><span class="mark" aria-hidden="true"></span>Anish U</a></span>
     <span class="foot-links">
       <a class="icon-btn" href="https://www.npmjs.com/package/agent-session-router" aria-label="agent-session-router on npm">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1207,37 +1076,11 @@ agent-session-router --port 4500</code></pre>
           <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
         </svg>
       </a>
-      <!-- The README stays a word: there is no mark anyone recognises for it,
-           and an unlabelled generic doc glyph is worse than the label. -->
-      <a class="foot-word" href="https://github.com/Anish98821/agent-session-router/blob/main/README.md">Docs</a>
     </span>
   </div>
 </footer>
 
 <script>
-// Gallery: four views of the app, each in a light and a dark capture; the
-// page's own theme decides which of the pair shows.
-(function () {
-  var alts = {
-    dashboard: "The router's dashboard: active sessions grouped by project, with live status.",
-    session: "A session's overview: its webhook endpoint, a test-event composer and details.",
-    activity: "A session's activity: a CI failure arriving, and the agent's reply beneath it.",
-    terminal: "A session's live terminal, attached from the browser."
-  };
-  var dark = document.getElementById('shot-dark');
-  var light = document.getElementById('shot-light');
-  var tabs = document.querySelectorAll('.tabs [data-shot]');
-  tabs.forEach(function (tab) {
-    tab.addEventListener('click', function () {
-      var name = tab.getAttribute('data-shot');
-      dark.src = 'assets/shots/' + name + '-dark.webp';
-      light.src = 'assets/shots/' + name + '-light.webp';
-      dark.alt = light.alt = alts[name];
-      tabs.forEach(function (t) { t.setAttribute('aria-selected', String(t === tab)); });
-    });
-  });
-})();
-
 // Theme: honour the OS until the visitor overrides it, then remember that.
 (function () {
   var saved = null;
@@ -1278,7 +1121,7 @@ agent-session-router --port 4500</code></pre>
   var targets = [];
   function collect(container) {
     Array.prototype.forEach.call(container.children, function (el) {
-      if (el.matches('.grid3, .two, .steps, .bento')) {
+      if (el.matches('.grid3, .two, .steps')) {
         Array.prototype.forEach.call(el.children, function (kid) { targets.push(kid); });
       } else {
         targets.push(el);
@@ -1335,6 +1178,16 @@ agent-session-router --port 4500</code></pre>
 
 // Copy the install command. The label states what happened, in the same
 // vocabulary as the control that did it.
+// Install cards: icon buttons that flip to a tick.
+document.querySelectorAll('.copy-ic').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    navigator.clipboard.writeText(btn.getAttribute('data-copy')).then(function () {
+      btn.classList.add('done');
+      setTimeout(function () { btn.classList.remove('done'); }, 1600);
+    });
+  });
+});
+
 document.querySelectorAll('.copy').forEach(function (btn) {
   btn.addEventListener('click', function () {
     var text = document.getElementById(btn.getAttribute('data-target') || 'cmd-text').textContent;
@@ -1347,6 +1200,65 @@ document.querySelectorAll('.copy').forEach(function (btn) {
     });
   });
 });
+
+// Hero diagram: random mail. Each sender fires at random, in its own colour;
+// the packet crosses to the router, then on to one of the running sessions.
+// Drawn in both wire sets (side-by-side and stacked); CSS shows one of them.
+(function () {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var flow = document.querySelector('.flow');
+  if (!flow) return;
+  var NS = 'http://www.w3.org/2000/svg';
+  var SRC = ['ci', 'mon', 'chat', 'web', 'term'];
+  var RUNNING = [0, 1]; // the third session is stopped and never receives mail
+  var TRAVEL = 1100;
+  // Linear: constant speed, like data on a wire.
+  var EASE_IN = 'linear';
+  var EASE_OUT = 'linear';
+  var sets = ['wires-h', 'wires-v'].map(function (cls) {
+    return {
+      inWires: flow.querySelectorAll('.gap-in .' + cls + ' .wire'),
+      outWires: flow.querySelectorAll('.gap-out .' + cls + ' .wire')
+    };
+  });
+  var dots = flow.querySelectorAll('.col-out .sess-dot');
+
+  function run(wire, colour, easing) {
+    var p = document.createElementNS(NS, 'path');
+    p.setAttribute('class', 'pulse');
+    p.setAttribute('pathLength', '100');
+    p.setAttribute('d', wire.getAttribute('d'));
+    p.style.stroke = colour;
+    wire.parentNode.appendChild(p);
+    var a = p.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: -100 }], { duration: TRAVEL, easing: easing });
+    return a.finished.then(function () { p.remove(); }, function () { p.remove(); });
+  }
+
+  function send() {
+    var src = Math.floor(Math.random() * SRC.length);
+    var to = RUNNING[Math.floor(Math.random() * RUNNING.length)];
+    var colour = 'var(--src-' + SRC[src] + ')';
+    var inbound = sets.map(function (s) { return run(s.inWires[src], colour, EASE_IN); });
+    Promise.all(inbound).then(function () {
+      return Promise.all(sets.map(function (s) { return run(s.outWires[to], colour, EASE_OUT); }));
+    }).then(function () {
+      var dot = dots[to];
+      dot.style.setProperty('--ack', colour);
+      dot.classList.remove('ack');
+      void dot.offsetWidth; // restart the ring if one is already playing
+      dot.classList.add('ack');
+    });
+  }
+
+  // Bursty, not metronomic: mostly 0.4–1.6s apart, now and then a quiet beat.
+  // Nothing is scheduled while the tab is hidden, so there is no pile-up on return.
+  function loop() {
+    if (!document.hidden) send();
+    var wait = Math.random() < 0.15 ? 2000 + Math.random() * 1500 : 400 + Math.random() * 1200;
+    setTimeout(loop, wait);
+  }
+  loop();
+})();
 
 // Reduced motion: the product video stays on its poster frame, with controls.
 if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
