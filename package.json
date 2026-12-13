@@ -1,7 +1,7 @@
 {
   "name": "agent-session-router",
-  "version": "0.3.0",
-  "description": "Agent-agnostic webhook router that pushes external events into running AI coding CLI sessions (Claude Code, Codex).",
+  "version": "0.4.0",
+  "description": "Send webhooks straight into a running coding-agent session, and get its reply back. Self-hosted, with a web UI.",
   "keywords": [
     "claude-code",
     "webhook",

@@ -4,6 +4,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-13
+
+### Added
+
+- **Set a PIN right after signing in.** If no web UI PIN is set, the first sign-in in a browser opens a full-page offer to set one. **Not now** is remembered in that browser.
+
+### Changed
+
+- **The first key is called "Mint key"** (was "Initial admin key"). Existing keys keep their names.
+- **The web UI follows your system theme** until you pick one with the toggle, and switches live when the system does. No light flash on load for dark systems.
+- **The sign-in page matches the web UI:** the same font, input and blue button, the tiled favicon, and "Access key" in place of "access token".
+
 ## 0.3.0 — 2026-12-13
 
 ### Added
