@@ -85,38 +85,59 @@ const LOGIN_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>agent-session-router — sign in</title>
-<link rel="icon" type="image/png" href="/brand/icon-on-light.png" media="(prefers-color-scheme: light)">
-<link rel="icon" type="image/png" href="/brand/icon-on-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="/brand/icon-tile.png">
+<link rel="apple-touch-icon" href="/brand/icon-tile.png">
 <style>
-  :root { color-scheme: dark light; }
+  /* Mirrors the web UI's tokens (webui/src/index.css) and its Input/Button
+     components, so signing in looks like the app it leads to. Sora comes from
+     /brand, the one public static mount. */
+  @font-face { font-family:'Sora'; font-weight:400; font-display:swap;
+               src:url(/brand/sora-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family:'Sora'; font-weight:500; font-display:swap;
+               src:url(/brand/sora-latin-500-normal.woff2) format('woff2'); }
+  :root { color-scheme: dark light;
+          --bg:#050608; --fg:#e8ecf2; --muted:#8b94a5; --input:#212936;
+          --input-fill:color-mix(in srgb, #212936 30%, transparent);
+          --primary:#06b5e1; --error:#fb7185; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#fbfcfd; --fg:#0f141a; --muted:#5c6675; --input:#e3e8ef;
+            --input-fill:transparent; --error:#e11d48; }
+  }
   body { min-height:100dvh; margin:0; display:grid; place-items:center;
-         font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+         font:14px/1.5 'Sora',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
          -webkit-font-smoothing:antialiased;
-         background:#0a0c10; color:#e8ecf2; padding:1rem; }
-  @media (prefers-color-scheme: light) { body { background:#fbfcfd; color:#0f141a; } }
-  form { width:min(22rem,100%); display:grid; gap:.75rem; justify-items:stretch; }
+         background:var(--bg); color:var(--fg); padding:1rem; }
+  form { width:min(20rem,100%); display:grid; gap:.75rem; justify-items:stretch; }
   /* The lockup (mark + stacked wordmark), served from /brand — which is mounted AHEAD of the auth gate
      precisely so this page can load it without a credential. Two files rather
      than one plus filter:invert, which would turn the blue node orange. */
-  .mark { width:200px; height:auto; justify-self:center; margin-bottom:.75rem; }
+  .mark { width:200px; height:auto; justify-self:center; margin-bottom:1rem; }
   .on-light { display:none; }
   @media (prefers-color-scheme: light) {
     .on-dark { display:none; }
     .on-light { display:block; }
   }
-  input,button { font:inherit; padding:.6rem .7rem; border-radius:.4rem;
-                 border:1px solid color-mix(in srgb, currentColor 22%, transparent);
-                 background:transparent; color:inherit; }
-  button { background:currentColor; border-color:currentColor; cursor:pointer; font-weight:500; }
-  button span { filter:invert(1); }
-  p { margin:0; min-height:1.2em; font-size:.8rem; color:#f87171; }
+  input, button { font:inherit; font-size:14px; height:2.25rem; box-sizing:border-box;
+                  border-radius:.375rem; outline:none; }
+  input { width:100%; padding:0 .75rem; border:1px solid var(--input);
+          background:var(--input-fill); color:inherit;
+          box-shadow:0 1px 2px rgb(0 0 0 / .05);
+          transition:border-color .15s, box-shadow .15s; }
+  input::placeholder { color:var(--muted); }
+  input:focus-visible { border-color:var(--primary);
+                        box-shadow:0 0 0 3px color-mix(in srgb, var(--primary) 50%, transparent); }
+  button { padding:0 1rem; border:0; background:var(--primary); color:#fff;
+           font-weight:500; cursor:pointer; transition:background .15s; }
+  button:hover { background:color-mix(in srgb, var(--primary) 90%, transparent); }
+  button:focus-visible { box-shadow:0 0 0 3px color-mix(in srgb, var(--primary) 50%, transparent); }
+  p { margin:0; min-height:1rem; font-size:12px; color:var(--error); text-align:center; }
 </style></head>
 <body><form method="POST" action="/login">
   <img class="mark on-dark" src="/brand/banner-on-dark.png" alt="agent session router" width="200" height="98">
   <img class="mark on-light" src="/brand/banner-on-light.png" alt="agent session router" width="200" height="98">
-  <input type="password" name="token" placeholder="access token" autofocus
-         autocomplete="current-password" aria-label="Access token">
-  <button type="submit"><span>Sign in</span></button>
+  <input type="password" name="token" placeholder="Access key" autofocus
+         autocomplete="current-password" aria-label="Access key">
+  <button type="submit">Sign in</button>
   <p>__ERROR__</p>
 </form></body></html>`;
 
@@ -507,7 +528,9 @@ export function buildAuthGate(
       // The cookie carries what the user presented, not a server-side copy —
       // with a stored token the router only ever holds the hash.
       res.cookie(AUTH_COOKIE, presented, cookieOptions(req));
-      res.redirect('/');
+      // The marker lets the web UI tell a fresh sign-in from a reload, so it
+      // can offer to set a PIN once instead of on every visit.
+      res.redirect('/?signedIn=1');
       return;
     }
 

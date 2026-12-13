@@ -112,6 +112,8 @@ describe('HTTP auth gate', () => {
   it('sets an httpOnly, SameSite=Lax cookie on successful login', async () => {
     const res = await request(app).post('/login').type('form').send({ token: TOKEN });
     expect(res.status).toBe(302);
+    // The marker is how the web UI knows to offer a PIN after a fresh sign-in.
+    expect(res.headers.location).toBe('/?signedIn=1');
     const cookie = String(res.headers['set-cookie']);
     expect(cookie).toContain(`${AUTH_COOKIE}=`);
     expect(cookie).toMatch(/HttpOnly/i);

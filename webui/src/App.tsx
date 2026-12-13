@@ -8,6 +8,7 @@ import { LockScreen } from '@/components/LockScreen';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
 import { SessionDetail } from '@/components/SessionDetail';
 import { SessionRail } from '@/components/SessionRail';
+import { PinSetupScreen } from '@/components/PinSetupScreen';
 import { SettingsPage } from '@/components/SettingsPage';
 import { HistoryPage } from '@/components/HistoryPage';
 import { ROUTES, navigate, sessionIdFrom, sessionPath, useRoute } from '@/lib/router';
@@ -17,6 +18,26 @@ import { usePoll } from '@/usePoll';
 import { useFeatures } from '@/lib/features';
 
 const POLL_MS = 3000;
+// Set once this browser has been offered a PIN after signing in, so declining
+// is remembered rather than asked again on every sign-in.
+const PIN_PROMPTED_KEY = 'asr.pinPrompted';
+
+/** Reads and strips the `?signedIn=1` marker POST /login redirects with. */
+function takeSignedInMarker(): boolean {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('signedIn')) return false;
+  url.searchParams.delete('signedIn');
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return true;
+}
+
+function pinPrompted(): boolean {
+  try {
+    return localStorage.getItem(PIN_PROMPTED_KEY) === '1';
+  } catch {
+    return true; // storage blocked: don't nag on every sign-in
+  }
+}
 
 export function App() {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
@@ -31,6 +52,8 @@ export function App() {
   const [authRequired, setAuthRequired] = useState(false);
   const [pinRequired, setPinRequired] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [justSignedIn] = useState(takeSignedInMarker);
+  const [pinPromptOpen, setPinPromptOpen] = useState(false);
   const route = useRoute();
   const features = useFeatures();
   const onSettings = route === ROUTES.settings;
@@ -55,10 +78,11 @@ export function App() {
         setAuthRequired(s.required);
         setPinRequired(s.pinRequired);
         if (s.pinRequired && !s.pinUnlocked) setLocked(true);
+        if (justSignedIn && s.required && !s.pinRequired && !pinPrompted()) setPinPromptOpen(true);
       },
       () => setAuthRequired(false),
     );
-  }, []);
+  }, [justSignedIn]);
 
   // Any call — including a background poll tick — can come back 423 when the
   // idle window expires, so the lock is subscribed globally rather than handled
@@ -203,6 +227,23 @@ export function App() {
           onUnlocked={() => {
             setLocked(false);
             refresh();
+          }}
+        />
+      )}
+
+      {pinPromptOpen && (
+        <PinSetupScreen
+          onDone={() => {
+            setPinRequired(true);
+            setPinPromptOpen(false);
+          }}
+          onSkip={() => {
+            try {
+              localStorage.setItem(PIN_PROMPTED_KEY, '1');
+            } catch {
+              // storage blocked; the page may show again next sign-in
+            }
+            setPinPromptOpen(false);
           }}
         />
       )}

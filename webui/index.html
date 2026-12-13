@@ -8,6 +8,15 @@
        dark tabs. Served from /brand, which sits ahead of the auth gate. -->
   <link rel="icon" type="image/png" href="/brand/icon-tile.png" />
   <link rel="apple-touch-icon" href="/brand/icon-tile.png" />
+  <!-- Theme before first paint, so a dark-OS visitor gets no light flash
+       while the bundle loads. Same rule as lib/theme.tsx. -->
+  <script>
+    try {
+      var t = localStorage.getItem('asr-theme-v2');
+      if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('dark');
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <div id="root"></div>

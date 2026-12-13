@@ -125,8 +125,8 @@ export function buildServer(options: BuildServerOptions = {}) {
   // behind the gate, its logo would 401 and render as a broken image.
   //
   // This is a hole in "nothing is served unauthenticated", so it is kept as
-  // narrow as it can be: a directory of its own containing only the two PNGs of
-  // the logo, mounted at its own path, never the built bundle. Do not move the
+  // narrow as it can be: a directory of its own containing only the logo PNGs
+  // and the two Sora weights the login page is set in, mounted at its own path, never the built bundle. Do not move the
   // app's `public/` mount up here to match — that one stays behind the gate,
   // which is the whole reason an unauthenticated visitor gets a login form
   // instead of the application.

@@ -22,7 +22,7 @@ describe('asr keys', () => {
 
   it('lists keys and marks the main one', () => {
     const { text } = run();
-    expect(text).toContain('Initial admin key');
+    expect(text).toContain('Mint key');
     expect(text).toContain('main');
   });
 
@@ -35,7 +35,7 @@ describe('asr keys', () => {
 
   it('rotates by name, and the old value stops working', () => {
     const policy = resolveAuthPolicy(undefined, dataDir);
-    const { text } = run('rotate', 'initial admin key');
+    const { text } = run('rotate', 'mint key');
     const token = /asr_[A-Za-z0-9_-]+/.exec(text)![0];
     expect(token).not.toBe(mainToken);
     const check = (t: string) => policy.authenticate({ headers: { authorization: `Bearer ${t}` } }).ok;
@@ -44,14 +44,14 @@ describe('asr keys', () => {
   });
 
   it('never revokes the main key', () => {
-    expect(() => run('revoke', 'Initial admin key')).toThrow(/main key/);
+    expect(() => run('revoke', 'Mint key')).toThrow(/main key/);
   });
 
   it('revokes other keys by id', () => {
     run('create', 'ci', '--webhook');
     const ci = resolveAuthPolicy(undefined, dataDir).listKeys().find((k) => k.name === 'ci')!;
     expect(run('revoke', ci.id).text).toContain('Revoked "ci"');
-    expect(resolveAuthPolicy(undefined, dataDir).listKeys().map((k) => k.name)).toEqual(['Initial admin key']);
+    expect(resolveAuthPolicy(undefined, dataDir).listKeys().map((k) => k.name)).toEqual(['Mint key']);
   });
 
   it('refuses bad input with a usable message', () => {

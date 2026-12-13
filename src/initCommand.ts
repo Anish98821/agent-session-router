@@ -34,7 +34,7 @@ export function initialise(options: Pick<InitOptions, 'dataDir' | 'newKey'>): In
   if (existing > 0 && !options.newKey) {
     return { alreadySetUp: true, keyCount: existing };
   }
-  const name = existing > 0 ? `Admin key (${new Date().toISOString().slice(0, 10)})` : 'Initial admin key';
+  const name = existing > 0 ? `Admin key (${new Date().toISOString().slice(0, 10)})` : 'Mint key';
   // The first key is the main one: it can be rotated but never revoked.
   const { token } = policy.createKey(name, 'admin', { primary: existing === 0 });
   return { token, alreadySetUp: existing > 0, keyCount: existing + 1 };

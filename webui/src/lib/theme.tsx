@@ -11,23 +11,37 @@ const ThemeContext = createContext<{ theme: Theme; toggle: () => void }>({
   toggle: () => {},
 });
 
-function initialTheme(): Theme {
-  // An explicit choice always wins; otherwise light, regardless of the OS.
+const systemQuery = () => window.matchMedia('(prefers-color-scheme: dark)');
+const systemTheme = (): Theme => (systemQuery().matches ? 'dark' : 'light');
+
+function storedTheme(): Theme | null {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === 'dark' || stored === 'light') return stored;
   } catch {
-    // localStorage can throw in private/blocked contexts; the default is fine.
+    // localStorage can throw in private/blocked contexts; the system theme is fine.
   }
-  return 'light';
+  return null;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(initialTheme);
+  // An explicit choice (made with the toggle) always wins; otherwise follow
+  // the OS, like the sign-in page does.
+  const [theme, setTheme] = useState<Theme>(() => storedTheme() ?? systemTheme());
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+
+  // Track OS changes live until the operator picks a theme themselves.
+  useEffect(() => {
+    const mq = systemQuery();
+    const onChange = () => {
+      if (!storedTheme()) setTheme(mq.matches ? 'dark' : 'light');
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const toggle = useCallback(
     () =>
